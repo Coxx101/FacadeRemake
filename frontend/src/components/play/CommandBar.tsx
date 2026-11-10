@@ -17,7 +17,8 @@ export default function CommandBar() {
   const resetGame = usePlayStore((s) => s.resetGame)
   const snapshotCount = usePlayStore((s) => s._snapshotStack.length)
 
-  const canSend = !isLoading && !gameEnded
+  const connected = usePlayStore((s) => s.connected)
+  const canSend = connected && !gameEnded
   const canRollback = snapshotCount > 0 && !isLoading
 
   // 响应结束后自动聚焦
@@ -93,7 +94,7 @@ export default function CommandBar() {
         onKeyDown={handleKeyDown}
         placeholder={
           gameEnded ? '游戏已结束' :
-          isLoading ? '等待回应中…' :
+          isLoading ? '正在回应，可继续输入或打断…' :
           '你想说什么……（直接回车 = 保持沉默）'
         }
         disabled={!canSend}

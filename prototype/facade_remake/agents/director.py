@@ -379,6 +379,7 @@ class DirectorAgent:
 2. 节拍是"建议"，不是台词脚本
 3. 每步服务叙事目标，推进剧情
 4. 紧张时刻紧凑，轻松时刻舒缓
+5. 若最近对话以玩家输入结尾，首个角色节拍必须回应该输入，再继续当前叙事目标
 
 重要：intent 字段必须用第三人称描述，只写角色名字（trip/grace），禁止出现"你"字！
 
@@ -403,7 +404,8 @@ class DirectorAgent:
                     {"role": "system", "content": system_msg + retry_hint},
                     {"role": "user", "content": user_msg},
                 ]
-                raw = self.llm_client.chat_completion(messages, temperature=0.8, max_tokens=500)
+                raw = self.llm_client.chat_completion(messages, temperature=0.8, max_tokens=500,
+                                                      raise_on_error=True, debug_tag="Director/BeatPlan")
                 raw = raw.strip()
 
                 if self.debug_mode:

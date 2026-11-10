@@ -105,6 +105,7 @@ class LLMClient:
                        temperature: float = 0.7,
                        max_tokens: Optional[int] = None,
                        debug_tag: str = "",
+                       raise_on_error: bool = False,
                        **extra_kwargs) -> str:
         """
         调用聊天补全 API
@@ -146,6 +147,8 @@ class LLMClient:
 
             return content
         except Exception as e:
+            if raise_on_error:
+                raise RuntimeError("LLM API request failed") from e
             print(f"[LLM] API 调用失败: {e}")
             import traceback
             traceback.print_exc()

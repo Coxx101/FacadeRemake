@@ -4,7 +4,7 @@ GameEngine - v2.0 核心游戏逻辑
 
 变更：
   - 新增 NarrativeOrchestrator + GameLogWriter
-  - 重构 handle_player_input(): 三层门控 + 按需 BeatPlan 刷新
+  - handle_player_input(): 三层门控 + 输入驱动 BeatPlan 刷新
 
 
   - 对话历史迁移到 StateManager
@@ -12,6 +12,8 @@ GameEngine - v2.0 核心游戏逻辑
 
 """
 import asyncio
+from copy import deepcopy
+from threading import RLock
 from typing import List, Dict, Any, Optional
 
 from facade_remake.core.di_container import DIContainer
@@ -96,6 +98,9 @@ class GameEngine:
         self.event_loop = None
         self.last_beat_char_count = 0
         self._player_turn_active = False
+        self._plan_lock = RLock()
+        self._plan_revision = 0
+        self._latest_player_input = ""
 
         if self._has_scenario_config:
             self.landmark_manager.set_current("lm_1_arrive", self.world_state)
@@ -180,6 +185,7 @@ class GameEngine:
 
     def schedule_async(self, coro):
         if self._loop is None or self._loop.is_closed():
+            coro.close()
             return
         try:
             if self._loop.is_running():
@@ -191,38 +197,57 @@ class GameEngine:
 
     # ── BeatPlan 管理 ────────────────────────────────────────────────
 
-    async def _refresh_beat_plan(self):
-        if not self.current_storylet:
-            return
-        self.current_beat_plan = []
-        self.beat_index = 0
+    def invalidate_plan(self):
+        """Invalidate in-flight work at input arrival, before slow input analysis."""
+        with self._plan_lock:
+            self._plan_revision += 1
+            self.current_beat_plan = []
+            self.beat_index = 0
+            self._player_turn_active = False
+            return self._plan_revision
 
-        entity_locations = {}
-        all_locations = []
-        if self.location_manager:
-            entity_locations = self.location_manager.get_all_entity_locations()
-            player_loc = self.location_manager.get_player_location()
-            ws_dict = self.world_state.to_dict()
-            ws_dict["player_location"] = player_loc
-            all_locations = self.location_manager.get_all_locations()
-        else:
-            ws_dict = self.world_state.to_dict()
+    def _request_beat_plan(self, revision=None):
+        with self._plan_lock:
+            if revision is None:
+                revision = self.invalidate_plan()
+            if revision != self._plan_revision or self.game_ended:
+                return
+            if not self.current_storylet:
+                return
+            content = deepcopy(self.current_storylet.content)
+            content.setdefault("narrative_goal", self.current_storylet.narrative_goal)
+            snapshot = (content, deepcopy(self.world_state.to_dict()),
+                        list(self.state_manager.get_conversation_history()),
+                        deepcopy(self.location_manager.get_all_entity_locations()) if self.location_manager else {},
+                        deepcopy(self.location_manager.get_all_locations()) if self.location_manager else [])
+            if self.location_manager:
+                snapshot[1]["player_location"] = self.location_manager.get_player_location()
+        self.schedule_async(self._refresh_beat_plan(revision, snapshot))
 
+    async def _refresh_beat_plan(self, revision, snapshot):
         try:
-            beats = await self._loop.run_in_executor(
-                None,
-                lambda: self.director.generate_beat_plan(
-                    self.current_storylet.content,
-                    ws_dict,
-                    self.state_manager.get_conversation_history(),
-                    entity_locations,
-                    all_locations,
-                )
-            )
-            self.current_beat_plan = beats
-            self.logger.record_beat_plan_generation(len(beats))
+            if revision != self._plan_revision or self.game_ended:
+                return
+            beats = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: self.director.generate_beat_plan(*snapshot))
+            if not beats:
+                raise ValueError("Director returned an empty BeatPlan")
+            with self._plan_lock:
+                if revision != self._plan_revision or self.game_ended:
+                    return
+                self.current_beat_plan = beats
+                self.beat_index = 0
+                self.logger.record_beat_plan_generation(len(beats))
         except Exception as e:
-            self.logger.error(f"BeatPlan 刷新失败: {e}", module="beatplan", exception=e)
+            with self._plan_lock:
+                if revision != self._plan_revision or self.game_ended:
+                    return
+                self.logger.error(f"BeatPlan 刷新失败: {e}", module="beatplan", exception=e)
+                self._player_turn_active = True
+                self._emit_pipeline("beatplan", "error", str(e))
+                if self.event_loop:
+                    self.event_loop.emit("error", "角色响应计划生成失败，请重新输入或选择沉默重试。")
+                    self.event_loop.emit("waiting_for_player")
 
     async def _generate_transition_beats(self, old_storylet, new_storylet, is_landmark_switch: bool):
         try:
@@ -269,10 +294,9 @@ class GameEngine:
                 "detail": detail,
             })
 
-    def handle_player_input(self, player_input: str):
-        if self.event_loop and self.event_loop.pending_beat_task and not self.event_loop.pending_beat_task.done():
-            self.event_loop.pending_beat_task.cancel()
-
+    def handle_player_input(self, player_input: str, revision=None):
+        if revision is None:
+            revision = self.invalidate_plan()
         self._player_turn_active = False
 
         # ── 第一步：三层门控分析 ──
@@ -289,9 +313,10 @@ class GameEngine:
             self._emit_pipeline("gate1", "block", analysis.reason or "输入不可接受")
             if self.debug_mode:
                 print(f"  [系统] 你的输入不被接受：{analysis.reason or '输入不可接受'}")
-            self._player_turn_active = True
+            self._request_beat_plan(revision)
             return
 
+        self._latest_player_input = player_input
         self.current_turn += 1
         self.storylet_turn_count += 1
         self._emit_pipeline("gate1", "pass", "输入合法")
@@ -363,58 +388,29 @@ class GameEngine:
         # ── 第七步：推送 GameLog ──
         self._emit_game_log()
 
-        # ── 第八步：按需刷新 BeatPlan ──
-        narrative_switched = (
-            narrative_result is not None
-            and narrative_result.type in (NarrativeEventType.LANDMARK_SWITCH, NarrativeEventType.STORYLET_SWITCH)
-        )
-        if narrative_switched:
-            self._emit_pipeline("beatplan", "refresh",
-                f"叙事切换，重新生成 BeatPlan | type={narrative_result.type.value}")
-        elif self.beat_index >= len(self.current_beat_plan):
-            self._emit_pipeline("beatplan", "refresh", "BeatPlan 耗尽，重新生成")
-        else:
-            self._emit_pipeline("beatplan", "continue", f"继续当前 BeatPlan [{self.beat_index}/{len(self.current_beat_plan)}]")
+        # Every accepted input replans within the current narrative context.
+        self._emit_pipeline("beatplan", "refresh", "玩家输入已更新，重新生成回应计划")
+        self._request_beat_plan(revision)
 
-        if narrative_switched or self.beat_index >= len(self.current_beat_plan):
-            self.current_beat_plan = []
-            self.beat_index = 0
-            self.schedule_async(self._refresh_beat_plan())
-
-
-    def handle_player_silence(self):
-        """处理玩家沉默（v2.0 简化版）"""
-        if self.event_loop and self.event_loop.pending_beat_task and not self.event_loop.pending_beat_task.done():
-            self.event_loop.pending_beat_task.cancel()
-
+    def handle_player_silence(self, revision=None):
+        if revision is None:
+            revision = self.invalidate_plan()
         self._player_turn_active = False
-
+        self._latest_player_input = "保持沉默"
         self.current_turn += 1
         self.storylet_turn_count += 1
         self.director.advance_turn()
-        
-        silence_line = "玩家: 保持沉默"
-        self.state_manager.append_conversation_history(silence_line)
+        self.state_manager.append_conversation_history("玩家: 保持沉默")
         player_silence()
-
-        # 检查超时兜底
-        if self.current_storylet:
-            if self.storylet_manager.check_timeout(
-                self.current_storylet, self.storylet_turn_count
-            ):
-                self.storylet_manager.force_complete(
-                    self.current_storylet, self.state_manager,
-                    turn=self.current_turn
-                )
-
+        if self.current_storylet and self.storylet_manager.check_timeout(
+                self.current_storylet, self.storylet_turn_count):
+            result = self.storylet_manager.force_complete(
+                self.current_storylet, self.state_manager, turn=self.current_turn)
+            if result and result.new_storylet_id:
+                self.current_storylet = self.storylet_manager.get(result.new_storylet_id)
+                self.storylet_turn_count = 0
         self._emit_game_log()
-
-        if self.beat_index >= len(self.current_beat_plan):
-            self.current_beat_plan = []
-            self.beat_index = 0
-            self.schedule_async(self._refresh_beat_plan())
-
-        self._player_turn_active = True
+        self._request_beat_plan(revision)
 
     def _emit_game_log(self):
         """推送 GameLog 到前端右栏"""
@@ -423,42 +419,36 @@ class GameEngine:
 
     # ── Beat 自动化 ──────────────────────────────────────────────────
 
-    def handle_auto_beat(self):
-        if not self.current_beat_plan or self.beat_index >= len(self.current_beat_plan):
-            if self.event_loop:
-                self.event_loop.notify_beat_done()
-            return
-
-        beat = self.current_beat_plan[self.beat_index]
-
-        try:
+    def handle_auto_beat(self, token=None):
+        with self._plan_lock:
+            if self.game_ended or (token is not None and token != (self._plan_revision, self.beat_index)):
+                return
+            if self.beat_index >= len(self.current_beat_plan):
+                return
+            revision = self._plan_revision
+            beat = self.current_beat_plan[self.beat_index]
+            if beat.get("speaker") == "player_turn":
+                return
             if beat.get("speaker") == "narrator":
                 narrator_text(beat.get("content", ""))
                 self.beat_index += 1
                 return
+            player_input = self._latest_player_input
 
-            if beat.get("speaker") == "player_turn":
+        char_count = self._execute_storylet(
+            beat_intent=beat.get("intent", ""), speaker=beat.get("speaker", "trip"),
+            addressee=beat.get("addressee", ""), player_input=player_input, revision=revision)
+        with self._plan_lock:
+            if revision != self._plan_revision or self.game_ended:
                 return
-
-            speaker = beat.get("speaker", "trip")
-            beat_intent = beat.get("intent", "")
-            addressee = beat.get("addressee", "")
-
-            char_count = self._execute_storylet(
-                beat_intent=beat_intent, speaker=speaker, addressee=addressee
-            )
+            self._latest_player_input = ""
             self.last_beat_char_count = char_count or 0
             self.beat_index += 1
-
             if self.beat_index >= len(self.current_beat_plan):
-                self.schedule_async(self._refresh_beat_plan())
-
-        finally:
-            if self.event_loop:
-                self.event_loop.notify_beat_done()
+                self._request_beat_plan()
 
     def _execute_storylet(self, player_input: str = "", beat_intent: str = "",
-                          speaker: str = "", addressee: str = ""):
+                          speaker: str = "", addressee: str = "", revision=None):
         if not self.current_storylet:
             return
         if not speaker or speaker not in ("trip", "grace"):
@@ -466,12 +456,12 @@ class GameEngine:
 
         return self._generate_character_response(
             speaker, player_input, self.current_storylet.content,
-            beat_intent=beat_intent, addressee=addressee,
+            beat_intent=beat_intent, addressee=addressee, revision=revision,
         )
 
     def _generate_character_response(self, character: str, player_input: str,
                                       content: Dict, beat_intent: str = "",
-                                      addressee: str = ""):
+                                      addressee: str = "", revision=None):
         effective_content = dict(content)
         if self.current_storylet and "narrative_goal" not in effective_content:
             effective_content["narrative_goal"] = getattr(self.current_storylet, "narrative_goal", "")
@@ -506,21 +496,24 @@ class GameEngine:
             beat_intent=beat_intent, addressee=addressee,
         )
 
-        thought = result.get("thought", "")
-        dialogue = result.get("dialogue", "")
-        actions = result.get("actions", "")
-        dialogue = self._clean_response_prefix(dialogue, character)
+        with self._plan_lock:
+            if self.game_ended or (revision is not None and revision != self._plan_revision):
+                return 0
+            thought = result.get("thought", "")
+            dialogue = result.get("dialogue", "")
+            actions = result.get("actions", "")
+            dialogue = self._clean_response_prefix(dialogue, character)
 
-        character_line(character, dialogue, actions, thought, self.debug_mode)
+            character_line(character, dialogue, actions, thought, self.debug_mode)
 
-        if self.event_loop:
-            self.event_loop.emit("character_speaking", character, dialogue, actions, thought)
+            if self.event_loop:
+                self.event_loop.emit("character_speaking", character, dialogue, actions, thought)
 
-        history_line = self._format_history_line(character, dialogue, actions)
-        if history_line:
-            self.state_manager.append_conversation_history(history_line)
+            history_line = self._format_history_line(character, dialogue, actions)
+            if history_line:
+                self.state_manager.append_conversation_history(history_line)
 
-        return len(dialogue) + len(actions)
+            return len(dialogue) + len(actions)
 
     def _format_history_line(self, character: str, dialogue: str, actions: str) -> str:
         parts = []
@@ -607,11 +600,13 @@ class GameEngine:
             storylet_entered(storylet.title, storylet.narrative_goal)
             if self.event_loop:
                 self.event_loop.emit("storylet_entered", storylet.title, storylet.narrative_goal)
-            self.schedule_async(self._refresh_beat_plan())
+            self._request_beat_plan()
 
     # ── 位置管理 ──────────────────────────────────────────────────────
 
-    def handle_move_location(self, location_id: str):
+    def handle_move_location(self, location_id: str, revision=None):
+        if revision is None:
+            revision = self.invalidate_plan()
         if not self.location_manager:
             return False, "位置管理器未初始化", {}
 
@@ -657,15 +652,11 @@ class GameEngine:
             # ── 第五步：GameLog + BeatPlan ──
             self._emit_game_log()
 
-            narrative_switched = (
-                narrative_result is not None
-                and narrative_result.type in (NarrativeEventType.LANDMARK_SWITCH, NarrativeEventType.STORYLET_SWITCH)
-            )
-            if narrative_switched or self.beat_index >= len(self.current_beat_plan):
-                self.current_beat_plan = []
-                self.beat_index = 0
-                self.schedule_async(self._refresh_beat_plan())
+            if narrative_result and narrative_result.new_storylet_id:
+                self.current_storylet = self.storylet_manager.get(narrative_result.new_storylet_id)
+                self.storylet_turn_count = 0
 
+        self._request_beat_plan(revision)
         location_summary = self.location_manager.get_location_summary()
         return success, message, location_summary
 

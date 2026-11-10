@@ -228,7 +228,7 @@ export interface PlayState {
   setRelationship: (key: string, value: number) => void
 
   // WebSocket
-  connect: () => void
+  connect: (forceNew?: boolean) => void
   disconnect: () => void
   _sendWs: (data: Record<string, unknown>) => void
   _handleWsMessage: (data: WsIncomingMessage) => void
@@ -325,6 +325,7 @@ function getWs(
 
   // 使用闭包保存当前连接引用，防止被后续连接覆盖
   currentWs.onopen = () => {
+    if (currentWs !== wsInstance) return
         console.log('[WS] ✅ onopen fired! wsInstance:', !!wsInstance, 'currentWs === wsInstance:', currentWs === wsInstance)
         reconnectAttempts = 0
         onStateChange(true, false)
@@ -356,6 +357,7 @@ function getWs(
 
   // 使用闭包保存回调，防止被覆盖
   currentWs.onmessage = (event) => {
+    if (currentWs !== wsInstance) return
     try {
       const data = JSON.parse(event.data) as WsIncomingMessage
       console.log('[WS] 📥 onmessage received:', data.type, data)
@@ -373,6 +375,7 @@ function getWs(
   }
 
   currentWs.onclose = (event) => {
+    if (currentWs !== wsInstance) return
     console.log(`[WS] 🚪 Disconnected (code: ${event.code}, reason: ${event.reason}), wsInstance:`, !!wsInstance, 'currentWs === wsInstance:', currentWs === wsInstance)
     onStateChange(false, false)
 
@@ -396,6 +399,7 @@ function getWs(
   }
 
   currentWs.onerror = (error) => {
+    if (currentWs !== wsInstance) return
     console.error('[WS] ❌ Error:', error)
     onStateChange(false, false)
   }
@@ -404,32 +408,19 @@ function getWs(
 }
 
 function safeCloseWs(): void {
-  if (!wsInstance) return
-
-  // 如果正在连接中，等待连接失败或成功后再关闭
-  if (wsInstance.readyState === WebSocket.CONNECTING) {
-    const closeOnOpen = () => {
-      wsInstance?.removeEventListener('open', closeOnOpen)
-      wsInstance?.removeEventListener('close', closeOnOpen)
-      safeCloseWs()
-    }
-    wsInstance.addEventListener('open', closeOnOpen)
-    wsInstance.addEventListener('close', closeOnOpen)
-    return
-  }
-
-  // 清除所有回调，防止旧连接的回调被触发
-  wsInstance.onopen = null
-  wsInstance.onclose = null
-  wsInstance.onmessage = null
-  wsInstance.onerror = null
-  
-  try {
-    wsInstance.close()
-  } catch (e) {
-    console.warn('[WS] Error closing socket:', e)
-  }
+  const socket = wsInstance
+  if (!socket) return
   wsInstance = null
+  socket.onopen = null
+  socket.onclose = null
+  socket.onmessage = null
+  socket.onerror = null
+  // Capture the old socket: a delayed open must never close its replacement.
+  if (socket.readyState === WebSocket.CONNECTING) {
+    socket.addEventListener('open', () => socket.close(), { once: true })
+  } else {
+    socket.close()
+  }
 }
 
 function closeWs(): void {
@@ -591,13 +582,13 @@ export const usePlayStore = create<PlayState>()(
           if (data.current_landmark) {
             s.currentLandmark = data.current_landmark
           } else if (data.current_landmark_id) {
-            s.currentLandmark = null
+            s.currentLandmark = useStore.getState().landmarks.find((lm) => lm.id === data.current_landmark_id) ?? null
           }
           if (data.current_storylet_id !== undefined) s.currentStoryletId = data.current_storylet_id
           if (data.current_storylet) {
             s.currentStorylet = data.current_storylet
           } else {
-            s.currentStorylet = null
+            s.currentStorylet = useStore.getState().storylets.find((st) => st.id === s.currentStoryletId) ?? null
           }
           if (data.turn !== undefined) s.turn = data.turn
           if (data.game_ended !== undefined) {
@@ -696,7 +687,7 @@ export const usePlayStore = create<PlayState>()(
 
     sendMessage: (text) => {
       const s = get()
-      if (s.isLoading || s.gameEnded) return
+      if (!s.connected || s.gameEnded) return
 
       const isSilence = !text.trim()
       const displayText = isSilence ? '……' : text
@@ -722,7 +713,7 @@ export const usePlayStore = create<PlayState>()(
         st.isPlayerTurn = false
       })
 
-      get()._sendWs({ type: 'player_input', text })
+      get()._sendWs(isSilence ? { type: 'player_silence' } : { type: 'player_input', text })
     },
 
     moveToLocation: (locationId) => {

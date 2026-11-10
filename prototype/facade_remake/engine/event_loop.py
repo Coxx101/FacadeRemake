@@ -6,8 +6,8 @@ GameEventLoop - 异步事件循环
 import asyncio
 from typing import Optional, Callable, Dict, List, Any
 
-from engine.game_engine import GameEngine, PLAYER_TURN_TIMEOUT, calc_reading_delay
-from engine.output import (
+from facade_remake.engine.game_engine import GameEngine, PLAYER_TURN_TIMEOUT, calc_reading_delay
+from facade_remake.engine.output import (
     init_labels, game_banner, waiting_for_player, reading_delay_info, nudge_message,
     game_over, game_interrupted, player_input_prompt,
     narrator_text, character_speaking_hint
@@ -15,7 +15,10 @@ from engine.output import (
 
 
 class GameEventLoop:
-    def __init__(self, engine: GameEngine):
+    def __init__(self, engine: GameEngine, console_input: bool = True):
+        self.console_input = console_input
+        self._tasks = []
+        self._pending_inputs = 0
         self.engine = engine
         self.engine.event_loop = self
 
@@ -50,11 +53,35 @@ class GameEventLoop:
         if self._loop and self.beat_done_event:
             self._loop.call_soon_threadsafe(self.beat_done_event.set)
 
-    def stop(self):
-        """停止事件循环"""
-        self.engine.game_ended = True
+    def submit_input(self, content=None):
+        if self.event_queue is None or self.engine.game_ended:
+            return
+        revision = self.engine.invalidate_plan()
+        self._pending_inputs += 1
         if self.pending_beat_task and not self.pending_beat_task.done():
             self.pending_beat_task.cancel()
+        self.event_queue.put_nowait({
+            "type": "player_silence" if content is None else "player_input",
+            "content": content, "revision": revision,
+        })
+
+    def submit_move(self, location_id, callback):
+        if self.event_queue is None or self.engine.game_ended:
+            return
+        revision = self.engine.invalidate_plan()
+        self._pending_inputs += 1
+        if self.pending_beat_task and not self.pending_beat_task.done():
+            self.pending_beat_task.cancel()
+        self.event_queue.put_nowait({"type": "move_location", "location_id": location_id,
+                                    "callback": callback, "revision": revision})
+
+    def stop(self):
+        self.engine.game_ended = True
+        self.engine.invalidate_plan()
+        if self.pending_beat_task:
+            self.pending_beat_task.cancel()
+        for task in self._tasks:
+            task.cancel()
 
     async def start(self):
         self._loop = asyncio.get_running_loop()
@@ -73,11 +100,14 @@ class GameEventLoop:
 
         self.engine._trigger_initial_storylet()
 
-        await asyncio.gather(
-            self._player_input_loop(),
-            self._narrative_push_loop(),
-            self._event_consumer(),
-        )
+        coroutines = [self._narrative_push_loop(), self._event_consumer()]
+        if self.console_input:
+            coroutines.append(self._player_input_loop())
+        self._tasks = [asyncio.create_task(coro) for coro in coroutines]
+        try:
+            await asyncio.gather(*self._tasks)
+        finally:
+            self.stop()
 
     def run(self):
         asyncio.run(self.start())
@@ -91,10 +121,10 @@ class GameEventLoop:
 
                 if not player_input:
                     if self.engine._player_turn_active:
-                        await self.event_queue.put({"type": "player_silence"})
+                        self.submit_input()
                         await asyncio.sleep(0.5)
                     elif self.engine.current_beat_plan and self.engine.beat_index < len(self.engine.current_beat_plan):
-                        await self.event_queue.put({"type": "auto_beat"})
+                        await self.event_queue.put({"type": "auto_beat", "token": (self.engine._plan_revision, self.engine.beat_index)})
                     continue
 
                 if player_input.lower() == "quit":
@@ -108,10 +138,7 @@ class GameEventLoop:
                     self.engine._show_status()
                     continue
 
-                await self.event_queue.put({
-                    "type": "player_input",
-                    "content": player_input,
-                })
+                self.submit_input(player_input)
 
             except (KeyboardInterrupt, EOFError):
                 game_interrupted()
@@ -123,11 +150,12 @@ class GameEventLoop:
     async def _narrative_push_loop(self):
         while not self.engine.game_ended:
             try:
-                if not self.engine.current_beat_plan or self.engine.beat_index >= len(self.engine.current_beat_plan):
+                if self._pending_inputs or not self.engine.current_beat_plan or self.engine.beat_index >= len(self.engine.current_beat_plan):
                     await asyncio.sleep(0.5)
                     continue
 
                 current_beat = self.engine.current_beat_plan[self.engine.beat_index]
+                turn_revision = self.engine._plan_revision
 
                 if current_beat.get("speaker") == "player_turn":
                     self.engine.beat_index += 1
@@ -137,11 +165,11 @@ class GameEventLoop:
                     self.emit("narrator_text", "（等待你说话……）")
                     try:
                         await asyncio.wait_for(
-                            self._wait_for_player_during_turn(),
+                            self._wait_for_player_during_turn(turn_revision),
                             timeout=PLAYER_TURN_TIMEOUT
                         )
                     except asyncio.TimeoutError:
-                        if not self.engine._player_turn_active:
+                        if not self.engine._player_turn_active or turn_revision != self.engine._plan_revision:
                             continue
                         nudge_speaker = self.engine._pick_nudge_speaker()
                         display_name = {"trip": "Trip", "grace": "Grace"}.get(nudge_speaker, nudge_speaker)
@@ -152,17 +180,17 @@ class GameEventLoop:
                         self.emit("narrator_text", nudge_text)
                         try:
                             await asyncio.wait_for(
-                                self._wait_for_player_during_turn(),
+                                self._wait_for_player_during_turn(turn_revision),
                                 timeout=30.0
                             )
                         except asyncio.TimeoutError:
                             self.engine.logger.debug("玩家长时间未输入，视为保持沉默", module="narrative")
-                            if self.engine._player_turn_active:
+                            if self.engine._player_turn_active and turn_revision == self.engine._plan_revision:
                                 self.emit("narrator_text", "（你选择了沉默……）")
-                                await self.event_queue.put({"type": "player_silence"})
+                                self.submit_input()
                         except asyncio.CancelledError:
                             pass
-                    if self.engine._player_turn_active:
+                    if turn_revision == self.engine._plan_revision:
                         self.engine._player_turn_active = False
                     continue
 
@@ -178,15 +206,14 @@ class GameEventLoop:
                 display_name = {"trip": "Trip", "grace": "Grace"}.get(speaker, speaker)
                 character_speaking_hint(display_name)
 
-                self.beat_done_event.clear()
-
-                await self.event_queue.put({"type": "auto_beat"})
-
+                # Each queued beat has its own completion signal. A stale beat must
+                # never release the waiter for a newer beat.
+                done = self._loop.create_future()
+                await self.event_queue.put({"type": "auto_beat", "done": done,
+                                            "token": (self.engine._plan_revision, self.engine.beat_index)})
                 try:
-                    self.pending_beat_task = asyncio.create_task(
-                        self.beat_done_event.wait()
-                    )
-                    await self.pending_beat_task
+                    self.pending_beat_task = done
+                    await done
                 except asyncio.CancelledError:
                     continue
 
@@ -205,8 +232,8 @@ class GameEventLoop:
                 self.engine.logger.error(f"叙事推进错误: {e}", module="narrative", exception=e)
                 await asyncio.sleep(1)
 
-    async def _wait_for_player_during_turn(self):
-        while self.engine._player_turn_active and not self.engine.game_ended:
+    async def _wait_for_player_during_turn(self, revision):
+        while self.engine._player_turn_active and not self.engine.game_ended and revision == self.engine._plan_revision:
             await asyncio.sleep(0.3)
 
     async def _event_consumer(self):
@@ -214,10 +241,21 @@ class GameEventLoop:
             event = await self.event_queue.get()
             try:
                 if event["type"] == "player_input":
-                    await self._loop.run_in_executor(None, self.engine.handle_player_input, event["content"])
+                    await self._loop.run_in_executor(None, self.engine.handle_player_input, event["content"], event["revision"])
                 elif event["type"] == "player_silence":
-                    await self._loop.run_in_executor(None, self.engine.handle_player_silence)
+                    await self._loop.run_in_executor(None, self.engine.handle_player_silence, event["revision"])
                 elif event["type"] == "auto_beat":
-                    await self._loop.run_in_executor(None, self.engine.handle_auto_beat)
+                    await self._loop.run_in_executor(None, self.engine.handle_auto_beat, event["token"])
+                elif event["type"] == "move_location":
+                    await self._loop.run_in_executor(None, event["callback"], event["location_id"], event["revision"])
             except Exception as e:
                 self.engine.logger.error(f"事件消费错误: {e}", module="event", exception=e)
+                self.emit("error", "处理失败，请重试。")
+            finally:
+                if event["type"] in ("player_input", "player_silence", "move_location"):
+                    self._pending_inputs -= 1
+                    self.emit("state_change", {})
+                done = event.get("done")
+                if done is not None and not done.done():
+                    done.set_result(None)
+                self.event_queue.task_done()

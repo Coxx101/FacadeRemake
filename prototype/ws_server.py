@@ -115,7 +115,7 @@ class GameSession:
         if not self.engine:
             return False
 
-        self.event_loop = GameEventLoop(self.engine)
+        self.event_loop = GameEventLoop(self.engine, console_input=False)
 
         @self.event_loop.on("character_speaking")
         def _on_character_speaking(speaker: str, text: str, actions: str = "", thought: str = ""):
@@ -136,6 +136,7 @@ class GameSession:
 
         @self.event_loop.on("storylet_entered")
         def _on_storylet_entered(storylet_title: str, narrative_goal: str):
+            self.send_state_update()
             self.send_message({
                 "type": "chat", "role": "system",
                 "speech": f"[Storylet] {storylet_title} — {narrative_goal[:60]}",
@@ -162,6 +163,10 @@ class GameSession:
         @self.event_loop.on("pipeline_event")
         def _on_pipeline_event(event: dict):
             self.send_message({**event, "type": "pipeline_event"})
+
+        @self.event_loop.on("error")
+        def _on_error(message: str):
+            self.send_message({"type": "error", "message": message})
 
         print("[EventLoop] GameEventLoop 初始化成功")
         return True
@@ -240,7 +245,7 @@ class GameSession:
         if not self.engine:
             return
         try:
-            self.engine.handle_player_input(player_input)
+            self.event_loop.submit_input(player_input)
         except Exception as e:
             print(f"[PlayerInput] 处理失败: {e}")
             import traceback
@@ -250,7 +255,7 @@ class GameSession:
         if not self.engine:
             return
         try:
-            self.engine.handle_player_silence()
+            self.event_loop.submit_input()
         except Exception as e:
             print(f"[PlayerSilence] 处理失败: {e}")
 
@@ -305,26 +310,29 @@ class GameSession:
 
     def send_state_update(self):
         try:
-            self.ws.send_json(self._get_state_snapshot())
-            self.ws.send_json(self._get_location_snapshot())
+            self.send_message(self._get_state_snapshot())
+            self.send_message(self._get_location_snapshot())
         except Exception as e:
             print(f"[send_state_update] 失败: {e}")
 
     def send_message(self, message: Dict[str, Any]):
-        try:
+        async def send_if_connected():
+            if not self._ws_ready:
+                return
+            try:
+                await self.ws.send_json(message)
+            except (WebSocketDisconnect, RuntimeError):
+                self._ws_ready = False
+        if self._ws_ready and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(
-                self._loop.create_task,
-                self.ws.send_json(message)
-            )
-        except Exception as e:
-            print(f"[send_message] 失败: {e}")
+                lambda: self._loop.create_task(send_if_connected()))
 
-    def handle_move_location(self, location_id: str):
+    def handle_move_location(self, location_id: str, revision=None):
         if not self.engine:
             return
 
         try:
-            success, message, location_summary = self.engine.handle_move_location(location_id)
+            success, message, location_summary = self.engine.handle_move_location(location_id, revision)
             print(f"[MoveLocation] success={success} msg={message} player_location={location_summary.get('player_location', 'N/A')}")
 
             # 使用 send_message（内部通过 call_soon_threadsafe 调度）
@@ -376,16 +384,14 @@ class GameSession:
                 elif message_type == "player_input":
                     text = data.get("text", "")
                     self.handle_player_input(text)
-                    state_snapshot = self._get_state_snapshot()
-                    if state_snapshot:
-                        await self.ws.send_json(state_snapshot)
 
                 elif message_type == "player_silence":
                     self.handle_player_silence()
 
                 elif message_type == "move_location":
                     location_id = data.get("location_id", "")
-                    self.handle_move_location(location_id)
+                    if self.event_loop and self.event_loop.event_queue is not None:
+                        self.event_loop.submit_move(location_id, self.handle_move_location)
 
                 elif message_type == "disconnect":
                     break
@@ -397,6 +403,7 @@ class GameSession:
             import traceback
             traceback.print_exc()
         finally:
+            self._ws_ready = False
             if self.event_loop:
                 self.event_loop.stop()
 
