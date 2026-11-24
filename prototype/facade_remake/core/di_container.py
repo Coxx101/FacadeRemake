@@ -108,6 +108,20 @@ class DIContainer:
         return self._state_manager
 
     @property
+    def output_parser(self):
+        from facade_remake.engine.output_parser import OutputParser
+        from types import SimpleNamespace
+        if self._scenario_config:
+            return OutputParser(self._scenario_config)
+        return OutputParser(SimpleNamespace(
+            action_library=[SimpleNamespace(**a) for a in self._action_library],
+            expression_library=[SimpleNamespace(**e) for e in self._expression_library],
+            prop_library=[SimpleNamespace(**p) for p in self._prop_library],
+            location_library=[SimpleNamespace(**l) for l in self._location_library],
+            characters=[SimpleNamespace(id=key) for key in self.list_characters()],
+        ))
+
+    @property
     def logger(self):
         if self._logger is None:
             from core.logging import GameLogger, LogLevel
@@ -179,12 +193,16 @@ class DIContainer:
         
         if self._scenario_config:
             schema = self._scenario_config.world_state_schema
-            # 从 schema 初始化 qualities
-            for quality in schema.get("qualities", []):
-                ws.set_quality(quality, 0)
-            # 从 schema 初始化 flags
-            for flag in schema.get("flags", []):
-                ws.set_flag(flag, False)
+            for group, setter, default in (
+                ("qualities", ws.set_quality, 0),
+                ("flags", ws.set_flag, False),
+                ("relationships", ws.set_relationship, 0),
+            ):
+                for entry in schema.get(group, []):
+                    if isinstance(entry, dict):
+                        setter(entry["key"], entry.get("initial", default))
+                    else:
+                        setter(entry, default)
         else:
             # 兜底：如果没有 schema，使用默认值
             ws.set_quality("tension", 0)
@@ -204,6 +222,10 @@ class DIContainer:
             self.storylet_manager.load_from_dicts(storylets)
         if landmarks:
             self.landmark_manager.load_from_dicts(landmarks)
+        from dataclasses import asdict
+        self._location_library = [asdict(loc) for loc in self._scenario_config.location_library]
+        self._init_location_manager({"location_library": self._location_library})
+        self._init_entity_locations([asdict(c) for c in self._scenario_config.characters])
 
     def configure_scenario(self, scenario_config: ScenarioConfig):
         """配置场景，并清除依赖 scenario_config 的缓存单例"""
@@ -257,12 +279,20 @@ class DIContainer:
         # 动态创建角色 Agent（支持任意数量的自定义角色）
         from agents.character_agent import CharacterAgent
         
+        from types import SimpleNamespace
+        runtime_config = SimpleNamespace(
+            action_library=[SimpleNamespace(**a) for a in self._action_library],
+            expression_library=[SimpleNamespace(**e) for e in self._expression_library],
+            prop_library=[SimpleNamespace(**p) for p in self._prop_library],
+            location_library=[SimpleNamespace(**l) for l in self._location_library],
+            world_state_schema=wsd,
+        )
         # 先清除旧角色
         self.clear_characters()
         for char in characters:
             char_id = char.get('id')
             if char_id:
-                agent = CharacterAgent(self.llm_client, char_id, char, None)
+                agent = CharacterAgent(self.llm_client, char_id, char, runtime_config, state_definition=wsd)
                 agent.set_debug(self.debug_mode)
                 self.register_character_agent(char_id, agent)
         
@@ -289,10 +319,18 @@ class DIContainer:
 
     def _init_entity_locations(self, characters: List[Dict]) -> None:
         """初始化实体位置"""
-        # 将所有角色放置在玩家初始位置
         player_loc = self.location_manager.get_player_location()
-        if player_loc:
-            for char in characters:
-                char_id = char.get('id')
-                if char_id:
-                    self.location_manager.set_entity_location(char_id, player_loc)
+        self.location_manager.register_character_ids(c['id'] for c in characters if c.get('id'))
+        for char in characters:
+            char_id = char.get('id')
+            if not char_id:
+                continue
+            explicit = next((loc['id'] for loc in self._location_library
+                             if char_id in loc.get('characters', [])), None)
+            self.location_manager.place_entity_at_starting_location(
+                char_id, explicit or char.get('default_location') or player_loc)
+        for loc in self._location_library:
+            for prop_id in loc.get('props', []):
+                self.location_manager.set_entity_location(prop_id, loc['id'])
+        self.world_state.entity_positions = {
+            **self.location_manager.get_all_entity_locations(), 'player': player_loc}

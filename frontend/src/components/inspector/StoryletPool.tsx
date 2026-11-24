@@ -61,7 +61,7 @@ export default function StoryletPool({ landmark }: { landmark: Landmark }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <span style={{ color: '#000', fontSize: '12px', transition: 'transform 0.2s', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0)' }}>▼</span>
           <span style={{ color: '#000', fontSize: '12px', fontWeight: 600 }}>
-            Storylet Pool
+            本阶段的剧情片段
           </span>
           <span className="bevel-out" style={{
             background: '#d0d0ff', color: '#000080', fontSize: '10px',
@@ -90,7 +90,7 @@ export default function StoryletPool({ landmark }: { landmark: Landmark }) {
               textAlign: 'center', color: '#808080', fontSize: '12px',
               padding: '16px', background: '#d0d0d0',
             }}>
-              此阶段暂无 Storylet<br />
+              此阶段暂无剧情片段<br />
               <span style={{ color: '#0000FF', cursor: 'pointer', textDecoration: 'underline' }} onClick={createNew}>点击新建</span>
             </div>
           ) : (
@@ -174,9 +174,9 @@ function StoryletCard({
 
       {/* 徽章行 */}
       <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-        <Badge color="#0000FF" label={`base ${storylet.salience.base}`} />
-        {condCount > 0 && <Badge color="#FF8000" label={`cond ${condCount}`} />}
-        {storylet.repeatability !== 'never' && <Badge color="#FF8000" label={storylet.repeatability} />}
+        <Badge color="#0000FF" label={storylet.repeatability === 'never' ? '一次性片段' : '可重复'} />
+        {condCount > 0 && <Badge color="#FF8000" label={`${condCount} 项进入条件`} />}
+        <Badge color="#008000" label={`${storylet.effects.length} 项完成结果`} />
       </div>
     </div>
   )

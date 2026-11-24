@@ -48,6 +48,7 @@ class StateManager:
         # ── v2.0 新增 ──
         self._narrative_orchestrator: Optional[Any] = None
         self._conversation_history: List[str] = []
+        self._conversation_turns: List[Dict[str, Any]] = []
 
     # ── 叙事编排器绑定 ──────────────────────────────────────────
 
@@ -106,6 +107,19 @@ class StateManager:
     def append_conversation_history(self, line: str):
         """追加对话历史。不对 WorldState 进行任何修改，不触发叙事检测。"""
         self._conversation_history.append(line)
+        self._conversation_turns.append({"speaker": "unknown", "addressee": "unknown", "text": line})
+
+    def append_dialogue_turn(self, speaker: str, addressee: str, dialogue: str, actions: str = ""):
+        """Persist delivery metadata from the executed beat, not inferred from prose."""
+        target = addressee or "unknown"
+        self._conversation_history.append(
+            f"{speaker} -> {target}: {dialogue}" + (f" | 动作: {actions}" if actions else ""))
+        self._conversation_turns.append({
+            "speaker": speaker, "addressee": target, "dialogue": dialogue, "actions": actions,
+        })
+
+    def get_conversation_turns(self) -> List[Dict[str, Any]]:
+        return deepcopy(self._conversation_turns)
 
     def get_conversation_history(self) -> List[str]:
         return self._conversation_history.copy()
@@ -217,6 +231,7 @@ class StateManager:
         self.world_state = WorldState()
         self._history = []
         self._conversation_history = []
+        self._conversation_turns = []
 
 
 _global_state_manager = None

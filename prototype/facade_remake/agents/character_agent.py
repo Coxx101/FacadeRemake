@@ -8,6 +8,7 @@
 """
 import json
 import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional
 
@@ -32,9 +33,12 @@ class BeatContext:
     character: str                  # 当前角色名
     player_input: str = ""          # 玩家输入
     dialogue_history: List[str] = field(default_factory=list)
+    conversation_turns: List[Dict] = field(default_factory=list)
     world_state: Dict = field(default_factory=dict)
     character_profile: Dict = field(default_factory=dict)
     scenario_config: Optional[ScenarioConfig] = None
+    director_instruction: str = ""
+    forbidden_topics: List[str] = field(default_factory=list)
 
 
 class CharacterAgent:
@@ -45,7 +49,8 @@ class CharacterAgent:
     """
 
     def __init__(self, llm_client, character: str, character_profile: Dict = None,
-                 scenario_config: Optional[ScenarioConfig] = None):
+                 scenario_config: Optional[ScenarioConfig] = None,
+                 state_definition: Optional[Dict] = None):
         self.llm_client = llm_client
         self.character = character
         self.debug_mode = False
@@ -55,6 +60,7 @@ class CharacterAgent:
         else:
             self.profile = {}
 
+        self._state_definition = deepcopy(state_definition or {})
         self._scenario_config = scenario_config
 
     def set_debug(self, enabled: bool):
@@ -68,7 +74,8 @@ class CharacterAgent:
                          world_state: Dict[str, Any], conversation_history: List[str] = None,
                          director_instruction: str = "",
                          forbidden_topics: List[str] = None,
-                         beat_intent: str = "", addressee: str = "") -> Dict[str, str]:
+                         beat_intent: str = "", addressee: str = "",
+                         conversation_turns: Optional[List[Dict]] = None) -> Dict[str, str]:
         """生成角色回应（一次 LLM 调用产出 thought + speech + action）
 
         Args:
@@ -92,10 +99,13 @@ class CharacterAgent:
             beat=beat,
             character=self.character,
             player_input=player_input,
-            dialogue_history=conversation_history or [],
-            world_state=world_state,
-            character_profile=self.profile,
-            scenario_config=self._scenario_config
+            dialogue_history=list(conversation_history or []),
+            conversation_turns=deepcopy(conversation_turns or []),
+            world_state=self._perceive_world_state(world_state),
+            character_profile=deepcopy(self.profile),
+            scenario_config=self._scenario_config,
+            director_instruction=director_instruction,
+            forbidden_topics=list(forbidden_topics or []),
         )
 
         result = self._generate_beat_response(beat, context)
@@ -127,15 +137,47 @@ class CharacterAgent:
         """
         prompt = self._build_beat_prompt(beat, context)
 
-        raw = self._generate_with_retry(prompt, context.character_profile.get("ng_words", []))
+        raw = self._generate_with_retry(prompt, context.character_profile.get("ng_words", []),
+                                        forbidden_topics=context.forbidden_topics)
 
         result = self._parse_beat_response(raw)
 
-        result["action"] = self._validate_actions(result.get("action", ""))
+        # Preserve the entire proposal; only the executor may accept/reject it.
+        result["action"] = result.get("action", "")
 
         result["raw"] = raw
 
         return result
+
+    def _perceive_world_state(self, world_state: Dict) -> Dict:
+        """Default-deny projection; display metadata never implies knowledge access.
+
+        visible_to=["*"] means public; [character_id] grants a specific role.
+        An explicit [] overrides the small legacy defaults.
+        """
+        visible = {"qualities": {}, "flags": {}, "relationships": {}}
+        definition = self._state_definition
+        if not definition and self._scenario_config:
+            definition = self._scenario_config.world_state_schema
+        for group in visible:
+            rules = {entry["key"]: entry for entry in definition.get(group, [])
+                     if isinstance(entry, dict) and "key" in entry}
+            for key, value in world_state.get(group, {}).items():
+                rule = rules.get(key, {})
+                audience = rule.get("visible_to")
+                if "visible_to" in rule:
+                    allowed = isinstance(audience, list) and ("*" in audience or self.character in audience)
+                else:
+                    allowed = group == "qualities" and key in ("tension", f"{self.character}_comfort")
+                if allowed and isinstance(value, (str, bool, int, float)):
+                    visible[group][key] = value
+        positions = world_state.get("entity_positions", {})
+        here = positions.get(self.character)
+        visible["entity_positions"] = {
+            entity: location for entity, location in positions.items()
+            if (here and location == here) or location == self.character
+        }
+        return deepcopy(visible)
 
     def _build_beat_prompt(self, beat: Beat, context: BeatContext) -> str:
         """构建 Beat 驱动的 Prompt"""
@@ -172,6 +214,11 @@ class CharacterAgent:
             for item in secret_knowledge:
                 parts.append(f"- {item}")
 
+        parts.append("\n【当前可感知状态】\n" + json.dumps(context.world_state, ensure_ascii=False))
+        parts.append("状态是当前快照；未列出的事实未知。关系数值仅表示被授权感知的关系，不能推断他人内心。")
+        if context.director_instruction:
+            parts.append(f"\n【导演表演指导】{context.director_instruction}")
+        parts.append("导演指导只规定本拍表演，不代表角色亲历或知晓新的秘密；不要复述指导或变量名。")
         parts.append(f"\n【本拍意图】{beat.intent}")
         parts.append(f"\n【当前说话对象】{beat.addressee}")
         if beat.state_change_hint:
@@ -182,14 +229,26 @@ class CharacterAgent:
         parts.append("\n" + self._build_location_library_text())
         parts.append("\n" + self._build_prop_library_text())
 
-        # 完整对话历史上下文（保留最近15条）
-        if context.dialogue_history:
-            parts.append(f"\n【对话历史】(共 {len(context.dialogue_history)} 条)")
+        parts.append("\n【对话身份与指代规则】")
+        parts.append(f"你只扮演 {context.character}；player 是来访的玩家，是另一个人。")
+        parts.append("当前说话对象只表示本拍台词要说给谁，不表示历史台词说给谁。")
+        parts.append("历史记录中的 speaker 是发言者，addressee 是那次发言的受话者；台词中的‘我’属于 speaker，‘你’指向该条记录的 addressee。")
+        parts.append("别人对 player 或其他角色的问候、提问，不是在问你。可以旁听、评论或插话，但不能以受话者身份代答，也不能把来访、迟到、找地址等经历当作自己的。")
+        parts.append("addressee=all 表示对所有在场者说话；unknown 表示受话者未记录，不得自行认定是自己。")
+        if context.conversation_turns:
+            parts.append("\n【带说话对象的对话历史】\n" + json.dumps(
+                context.conversation_turns[-15:], ensure_ascii=False))
+        elif context.dialogue_history:
+            parts.append("\n【旧版对话历史：未标注的受话者未知】")
             for line in context.dialogue_history[-15:]:
                 parts.append(f"- {line}")
 
         if context.player_input:
             parts.append(f"\n【玩家输入】{context.player_input}")
+
+        if context.forbidden_topics:
+            parts.append("\n【当前阶段禁止公开的话题】" + "、".join(context.forbidden_topics))
+            parts.append("这些是话题边界，不表示相关事件真实发生。不得在台词或动作中揭露，即使导演节拍要求也应避开。")
 
         forbidden_topics = profile.get("ng_words", [])
         if forbidden_topics:
@@ -205,7 +264,13 @@ class CharacterAgent:
 }
 
 【动作序列规则】
-- 动作格式：[动作ID][参数（可选）]
+- 动作格式：动作ID[参数]，不要在前面添加角色名
+- give 必须包含两个参数：give[物品ID][接收者ID]；walk_to 只能使用地点ID
+- 只使用库中的英文ID，不使用中文标签；动作按顺序执行
+- 只能走到相邻地点，只能拿起当前位置的物品；递物双方必须同处一地
+- 每个动作都基于前一个动作之后的位置校验；走进另一房间后，不能再 look_at 留在原房间的人
+- 需要看向对方再离开时，将 look_at 放在 walk_to 前；移动不代表玩家也跟随移动
+- 不确定物品位置或是否持有时，不要生成拾取、放下或递物动作
 - 示例：walk_to[living_room]look_at[player]say[]happy
 - say[] 表示说话，台词在 dialogue 字段
 - 表情放在动作序列最后作为独立元素
@@ -266,10 +331,7 @@ class CharacterAgent:
                 parts = [f"- {l.id}: {l.label}"]
                 if getattr(l, 'description', ''):
                     parts.append(f"  ({l.description})")
-                if getattr(l, 'characters', []):
-                    parts.append(f"  [角色: {', '.join(l.characters)}]")
-                if getattr(l, 'props', []):
-                    parts.append(f"  [物品: {', '.join(l.props)}]")
+                parts.append(f"  [可直接到达: {', '.join(getattr(l, 'adjacent', []))}]")
                 lines.append(" ".join(parts))
             return "【可用地点】\n" + "\n".join(lines)
         else:
@@ -296,58 +358,29 @@ class CharacterAgent:
             ]
             return "【可用物品】\n" + "\n".join(default_props)
 
-    def _validate_actions(self, actions: str) -> str:
-        """验证并修正动作序列"""
-        if not actions:
-            return ""
-
-        valid_action_ids = set()
-        valid_expr_ids = set()
-
-        if self._scenario_config:
-            if self._scenario_config.action_library:
-                valid_action_ids = {a.id for a in self._scenario_config.action_library}
-            if self._scenario_config.expression_library:
-                valid_expr_ids = {e.id for e in self._scenario_config.expression_library}
-        else:
-            valid_action_ids = {"walk_to", "pick_up", "put_down", "give", "gesture",
-                               "look_at", "sit_down", "stand_up", "pour", "sigh",
-                               "laugh", "say", "pause"}
-            valid_expr_ids = {"neutral", "happy", "sad", "angry", "thinking",
-                             "embarrassed", "smirk", "confused"}
-
-        pattern = r'([a-z_]+)\[([^\]]*)\]'
-        matches = re.findall(pattern, actions)
-
-        validated_parts = []
-        for action_id, param in matches:
-            if action_id in valid_action_ids or action_id in valid_expr_ids:
-                validated_parts.append(f"{action_id}[{param}]")
-
-        # 保留结尾的表情（不在方括号内的内容，如 say[]happy 中的 happy）
-        last_bracket_pos = actions.rfind(']')
-        if last_bracket_pos >= 0 and last_bracket_pos < len(actions) - 1:
-            suffix = actions[last_bracket_pos + 1:].strip().lower()
-            if suffix and suffix in valid_expr_ids:
-                validated_parts.append(suffix)
-
-        return "".join(validated_parts)
-
     def _generate_with_retry(self, prompt: str, ng_words: List[str],
-                            max_retry: int = 3) -> str:
+                            max_retry: int = 3, forbidden_topics: List[str] = None) -> str:
         """生成并处理 NG words"""
         temperature = 0.75
 
         messages = [{"role": "system", "content": prompt}]
         result = self.llm_client.chat_completion(messages, temperature=temperature)
 
-        retry = 0
-        while self._contains_ng_words(result, ng_words) and retry < max_retry:
-            retry += 1
-            if self.debug_mode:
-                print(f"[Character] {self.character} 检测到 NG words，重试 {retry}/{max_retry}...")
-            result = self.llm_client.chat_completion(messages, temperature=temperature)
+        def violates(raw):
+            parsed = self._parse_beat_response(raw)
+            public_text = parsed["dialogue"] + " " + parsed["action"]
+            return self._contains_ng_words(raw, ng_words) or any(
+                topic.casefold() in public_text.casefold()
+                for topic in (forbidden_topics or []) if topic
+            )
 
+        for _ in range(max_retry):
+            if not violates(result):
+                return result.strip()
+            result = self.llm_client.chat_completion(messages, temperature=temperature)
+        if violates(result):
+            # Never release the last disallowed answer after exhausting retries.
+            return json.dumps({"thought": "", "dialogue": "", "action": "pause[]"})
         return result.strip()
 
     def _parse_beat_response(self, raw: str) -> Dict[str, str]:

@@ -32,6 +32,9 @@ class LocationManager:
     def load_from_dicts(self, locations: List[Dict]) -> None:
         """从字典列表加载地点数据"""
         self._locations.clear()
+        self._entity_locations.clear()
+        self._player_location = ""
+        self._character_ids = set()
         for loc_data in locations:
             loc_id = loc_data.get('id', '')
             if loc_id:
@@ -86,6 +89,13 @@ class LocationManager:
         """获取所有实体位置"""
         return dict(self._entity_locations)
 
+    def commit_entity_locations(self, positions: Dict[str, str]):
+        """Internal commit of a fully validated action snapshot, including prop holders."""
+        self._entity_locations = dict(positions)
+
+    def register_character_ids(self, ids):
+        self._character_ids = set(ids)
+
     def is_adjacent(self, from_location: str, to_location: str) -> bool:
         """检查两个位置是否相邻"""
         if from_location == to_location:
@@ -134,17 +144,11 @@ class LocationManager:
                 else:
                     result["props"].append(entity_id)
 
-        # 也添加静态定义的实体
-        loc = self._locations.get(location_id)
-        if loc:
-            result["characters"].extend(loc.characters)
-            result["props"].extend(loc.props)
-
         return result
 
     def _get_all_character_ids(self) -> Set[str]:
         """获取所有角色ID"""
-        char_ids = set()
+        char_ids = set(getattr(self, "_character_ids", set()))
         for loc in self._locations.values():
             char_ids.update(loc.characters)
         return char_ids

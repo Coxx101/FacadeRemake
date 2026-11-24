@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useStore, type StoreState } from '../../store/useStore'
 import type {
   ActionEntry,

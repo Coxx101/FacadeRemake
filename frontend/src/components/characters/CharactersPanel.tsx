@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Users, ChevronLeft, Pin } from 'lucide-react'
+import { Users, ChevronLeft } from 'lucide-react'
 import { useStore } from '../../store/useStore'
 import type { CharacterProfile, MonologueTemplate } from '../../types'
 import ImageUpload from '../shared/ImageUpload'
 import {
-  inputStyle, selectStyle, addBtnStyle, removeBtnStyle,
+  inputStyle, addBtnStyle, removeBtnStyle,
 } from '../inspector/Inspector'
 
 // ── 主面板 ──────────────────────────────────────────────────────────────────
@@ -126,11 +126,9 @@ function CharacterCard({
       )}
       <div style={{ display: 'flex', gap: '4px', marginTop: '6px' }}>
         <span className="bevel-out" style={{ fontSize: '10px', color: '#000080', padding: '1px 6px' }}>
-          {character.secret_knowledge.length} 秘密
+          {character.secret_knowledge.length} 条私密想法
         </span>
-        <span className="bevel-out" style={{ fontSize: '10px', color: '#800080', padding: '1px 6px' }}>
-          {character.monologues.length} 独白
-        </span>
+
       </div>
     </div>
   )
@@ -161,9 +159,9 @@ function CharacterEditor({ character }: { character: CharacterProfile }) {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     identity: true,
     personality: true,
-    background: true,
+    background: false,
     secrets: true,
-    monologues: true,
+    monologues: false,
   })
 
   const toggleSection = (key: string) => {
@@ -204,6 +202,7 @@ function CharacterEditor({ character }: { character: CharacterProfile }) {
         flex: 1, minHeight: 0,
         overflowY: 'auto', padding: '12px 16px',
       }}>
+        <details style={{ marginBottom: 14 }}><summary style={{ fontSize: 12, cursor: 'pointer' }}>外观与立绘（可选）</summary>
         {/* 立绘上传 */}
         <div style={{ marginBottom: 12, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
           <ImageUpload
@@ -221,13 +220,14 @@ function CharacterEditor({ character }: { character: CharacterProfile }) {
           </div>
         </div>
 
+        </details>
         {/* 身份描述 */}
-        <CollapsibleSection title="角色身份" subtitle="注入 system prompt" expanded={expandedSections.identity} onToggle={() => toggleSection('identity')}>
+        <CollapsibleSection title="角色身份" subtitle="他是谁，与其他人是什么关系" expanded={expandedSections.identity} onToggle={() => toggleSection('identity')}>
           <textarea
             value={form.identity}
             onChange={(e) => set('identity', e.target.value)}
             onBlur={save}
-            rows={8}
+            rows={4}
             style={{ ...inputStyle, resize: 'vertical', fontSize: '12px', lineHeight: 1.6 }}
             placeholder="角色的身份、处境和内心状态描述..."
           />
@@ -235,7 +235,8 @@ function CharacterEditor({ character }: { character: CharacterProfile }) {
 
         {/* 性格 */}
         <CollapsibleSection title="性格特征" expanded={expandedSections.personality} onToggle={() => toggleSection('personality')}>
-          <input
+          <textarea
+            rows={3}
             value={form.personality}
             onChange={(e) => set('personality', e.target.value)}
             onBlur={save}
@@ -245,7 +246,7 @@ function CharacterEditor({ character }: { character: CharacterProfile }) {
         </CollapsibleSection>
 
         {/* 背景条目 */}
-        <CollapsibleSection title={`背景 (${form.background.length})`} expanded={expandedSections.background} onToggle={() => toggleSection('background')}>
+        <CollapsibleSection title={`补充背景（可选 · ${form.background.length}）`} expanded={expandedSections.background} onToggle={() => toggleSection('background')}>
           <StringListEditor
             items={form.background}
             onChange={(items) => { set('background', items); updateCharacter(character.id, { ...form, background: items }) }}
@@ -253,22 +254,21 @@ function CharacterEditor({ character }: { character: CharacterProfile }) {
           />
         </CollapsibleSection>
 
-        {/* 秘密知识 */}
-        <CollapsibleSection title={`秘密知识 (${form.secret_knowledge.length})`} expanded={expandedSections.secrets} onToggle={() => toggleSection('secrets')}>
-          <StringListEditor
-            items={form.secret_knowledge}
-            onChange={(items) => { set('secret_knowledge', items); updateCharacter(character.id, { ...form, secret_knowledge: items }) }}
-            placeholder="如：只有系统知道：xxx / 他自己知道：xxx / 他不知道：xxx"
-          />
+        <CollapsibleSection title="私密想法" subtitle="只交给这个角色：秘密、顾虑，以及不愿说出口的话" expanded={expandedSections.secrets} onToggle={() => toggleSection('secrets')}>
+          <PrivateNotes value={form.secret_knowledge} onSave={(notes) => updateCharacter(character.id, { ...form, secret_knowledge: notes })} />
+          <p style={{ fontSize: 11, lineHeight: 1.6, color: '#555' }}>每行一条。不必再写独白编号、关联秘密或情绪标签。不要填写这个角色尚不知道的事实。</p>
         </CollapsibleSection>
-
-        {/* 内心独白模板 */}
-        <CollapsibleSection title={`内心独白 (${form.monologues.length})`} expanded={expandedSections.monologues} onToggle={() => toggleSection('monologues')}>
-          <MonologueListEditor
-            monologues={form.monologues}
-            onChange={(monologues) => { set('monologues', monologues); updateCharacter(character.id, { ...form, monologues }) }}
-          />
-        </CollapsibleSection>
+        {form.monologues.length > 0 && <CollapsibleSection title={`旧版独白备忘（${form.monologues.length}）`} subtitle="旧数据保留；合入私密想法后才用于角色演出" expanded={expandedSections.monologues} onToggle={() => toggleSection('monologues')}>
+          <MonologueListEditor monologues={form.monologues} onChange={(monologues) => updateCharacter(character.id, { ...form, monologues })} />
+          <button style={{ ...addBtnStyle, marginTop: 8 }} onClick={() => updateCharacter(character.id, {
+            ...form,
+            secret_knowledge: [...new Set([...form.secret_knowledge, ...form.monologues.map((m) => m.monologue).filter((m) => m.trim())])],
+            monologues: [],
+          })}>合入私密想法（可撤销）</button>
+        </CollapsibleSection>}
+        <details style={{ fontSize: 12, marginTop: 12 }}><summary style={{ cursor: 'pointer' }}>高级 · 禁用词</summary>
+          <StringListEditor items={form.ng_words} onChange={(ng_words) => updateCharacter(character.id, { ...form, ng_words })} placeholder="不希望角色说出的词" />
+        </details>
 
       </div>
     </div>
@@ -277,131 +277,19 @@ function CharacterEditor({ character }: { character: CharacterProfile }) {
 
 // ── 独白列表编辑器 ──────────────────────────────────────────────────────────
 
-function MonologueListEditor({
-  monologues,
-  onChange,
-}: {
-  monologues: MonologueTemplate[]
-  onChange: (monologues: MonologueTemplate[]) => void
-}) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-
-  const add = () => {
-    onChange([...monologues, {
-      id: `mon_${Date.now()}`,
-      ref_secret: '',
-      category: '',
-      monologue: '',
-      emotion_tags: [],
-    }])
-  }
-
-  const update = (idx: number, patch: Partial<MonologueTemplate>) => {
-    onChange(monologues.map((m, i) => i === idx ? { ...m, ...patch } : m))
-  }
-
-  const remove = (idx: number) => {
-    onChange(monologues.filter((_, i) => i !== idx))
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      {monologues.map((m, i) => {
-        const isExpanded = expanded[m.id] ?? false
-        return (
-          <div key={m.id} className="bevel-out" style={{ overflow: 'hidden' }}>
-            {/* 独白头部 */}
-            <div
-              onClick={() => setExpanded((s) => ({ ...s, [m.id]: !isExpanded }))}
-              style={{
-                padding: '5px 8px', cursor: 'pointer',
-                background: isExpanded ? '#d0d0ff' : '#C0C0C0',
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: 0 }}>
-                <span style={{ color: '#000', fontSize: '11px', fontFamily: '"MS Sans Serif",sans-serif' }}>
-                  {isExpanded ? '▼' : '▶'}
-                </span>
-                {m.category && (
-                  <span className="bevel-out" style={{
-                    fontSize: '10px', color: '#000080', background: '#E0E8FF',
-                    padding: '1px 5px', flexShrink: 0,
-                  }}>
-                    {m.category}
-                  </span>
-                )}
-                <span style={{
-                  color: '#000', fontSize: '11px', fontFamily: '"MS Sans Serif",sans-serif',
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                }}>
-                  {m.monologue.slice(0, 40) || '(空独白)'}
-                </span>
-              </div>
-              <button
-                onClick={(e) => { e.stopPropagation(); remove(i) }}
-                style={removeBtnStyle}
-                title="删除独白"
-              >×</button>
-            </div>
-
-            {/* 展开的编辑表单 */}
-            {isExpanded && (
-              <div style={{
-                padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px',
-                borderTop: '2px solid #808080', background: '#D0D0CC',
-              }}>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={fieldLabelStyle}>类别</div>
-                    <input
-                      value={m.category}
-                      onChange={(e) => update(i, { category: e.target.value })}
-                      style={{ ...inputStyle, fontSize: '11px' }}
-                      placeholder="核心秘密 / 现实压力 ..."
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={fieldLabelStyle}>情绪标签</div>
-                    <TagInput
-                      tags={m.emotion_tags}
-                      onChange={(tags) => update(i, { emotion_tags: tags })}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <div style={fieldLabelStyle}>关联秘密</div>
-                  <input
-                    value={m.ref_secret}
-                    onChange={(e) => update(i, { ref_secret: e.target.value })}
-                    style={{ ...inputStyle, fontSize: '11px' }}
-                    placeholder="引用 secret_knowledge 中的条目"
-                  />
-                </div>
-                <div>
-                  <div style={fieldLabelStyle}>内心独白</div>
-                  <textarea
-                    value={m.monologue}
-                    onChange={(e) => update(i, { monologue: e.target.value })}
-                    rows={3}
-                    style={{ ...inputStyle, fontSize: '11px', lineHeight: 1.5, resize: 'vertical' }}
-                    placeholder="第一人称情感化内心独白..."
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        )
-      })}
-      <button onClick={add} style={addBtnStyle}>+ 添加独白</button>
-    </div>
-  )
+function PrivateNotes({ value, onSave }: { value: string[]; onSave: (notes: string[]) => void }) {
+  const [text, setText] = useState(value.join('\n'))
+  useEffect(() => setText(value.join('\n')), [value])
+  return <textarea aria-label="私密想法" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => {
+    const notes = text.split('\n').map((line) => line.trim()).filter(Boolean)
+    if (JSON.stringify(notes) !== JSON.stringify(value)) onSave(notes)
+  }} rows={7} style={{ ...inputStyle, resize: 'vertical', lineHeight: 1.7 }} placeholder="我曾经做过什么，又为什么不愿说出口？" />
 }
 
-// ── 字段标签样式 ──
-const fieldLabelStyle: React.CSSProperties = {
-  color: '#000', fontSize: '11px', fontWeight: 600, marginBottom: '3px',
-  fontFamily: '"MS Sans Serif", sans-serif',
+function MonologueListEditor({ monologues, onChange }: {
+  monologues: MonologueTemplate[]; onChange: (items: MonologueTemplate[]) => void
+}) {
+  return <div style={{ display: 'grid', gap: 8 }}>{monologues.map((m, i) => <textarea key={m.id} aria-label={`旧版独白 ${i + 1}`} rows={3} value={m.monologue} style={inputStyle} onChange={(e) => onChange(monologues.map((item, index) => index === i ? { ...item, monologue: e.target.value } : item))} />)}</div>
 }
 
 // ── 字符串列表编辑器（用于 background、secret_knowledge） ──────────────────
@@ -496,59 +384,6 @@ function StringListEditor({
     </div>
   )
 }
-
-// ── 标签输入 ─────────────────────────────────────────────────────────────────
-
-function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
-  const [input, setInput] = useState('')
-  return (
-    <div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '4px' }}>
-        {tags.map((tag) => (
-          <span
-            key={tag}
-            className="bevel-out"
-            style={{
-              padding: '2px 6px', fontSize: '11px', color: '#000080',
-              background: '#D0E8FF',
-              display: 'flex', alignItems: 'center', gap: '4px',
-              fontFamily: '"MS Sans Serif", sans-serif',
-            }}
-          >
-            {tag}
-            <button
-              onClick={() => onChange(tags.filter((t) => t !== tag))}
-              style={{ background: 'none', border: 'none', color: '#808080', cursor: 'pointer', fontSize: '12px', lineHeight: 1, padding: 0 }}
-            >×</button>
-          </span>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: '6px' }}>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.key === 'Enter' || e.key === ',') && input.trim()) {
-              onChange([...tags, input.trim()])
-              setInput('')
-              e.preventDefault()
-            }
-          }}
-          style={{ ...inputStyle, flex: 1, fontSize: '11px' }}
-          placeholder="输入后按 Enter 添加"
-        />
-        <button
-          onClick={() => {
-            if (input.trim()) { onChange([...tags, input.trim()]); setInput('') }
-          }}
-          style={addBtnStyle}
-        >+</button>
-      </div>
-    </div>
-  )
-}
-
-// ── 折叠区块 ────────────────────────────────────────────────────────────────
 
 function CollapsibleSection({
   title,

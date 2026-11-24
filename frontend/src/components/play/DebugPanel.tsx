@@ -3,7 +3,7 @@
  * 显示并可编辑：当前 Landmark / Storylet / WorldState / 内心独白 / LLM 调试日志
  */
 import { useState, useRef, useEffect } from 'react'
-import { ChevronRight, ChevronDown, Bug, X, Trash2, Send, MessageSquare, ArrowDownCircle } from 'lucide-react'
+import { ChevronRight, ChevronDown, Bug, X, Trash2, Send, ArrowDownCircle } from 'lucide-react'
 import { usePlayStore } from '../../store/usePlayStore'
 import type { LlmDebugEntry } from '../../store/usePlayStore'
 import { useStore } from '../../store/useStore'

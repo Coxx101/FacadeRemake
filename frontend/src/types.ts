@@ -5,6 +5,8 @@ export interface Condition {
   key: string
   op: '==' | '!=' | '>' | '>=' | '<' | '<='
   value: string | number | boolean
+  /** Optional player utterance that sets this boolean flag; other conditions remain state checks. */
+  input_hint?: string
 }
 
 export interface WorldStateEffect {
@@ -116,6 +118,8 @@ export interface SharedContext {
 // Condition / WorldStateEffect 编辑器自动补全。
 
 export interface QualityDef {
+  /** NPC visibility: ["*"] = public, [characterId] = selected roles, [] = hidden. */
+  visible_to?: string[]
   key: string
   label: string
   initial: number
@@ -125,6 +129,8 @@ export interface QualityDef {
 }
 
 export interface FlagDef {
+  /** NPC visibility: ["*"] = public, [characterId] = selected roles, [] = hidden. */
+  visible_to?: string[]
   key: string
   label: string
   initial: string | number | boolean
@@ -132,6 +138,8 @@ export interface FlagDef {
 }
 
 export interface RelationshipDef {
+  /** NPC visibility: ["*"] = public, [characterId] = selected roles, [] = hidden. */
+  visible_to?: string[]
   key: string        // 格式 'charA_charB'，如 'father_mother'
   label: string      // 如 '赵建国 ↔ 林美华'
   initial: number

@@ -261,7 +261,7 @@ let pendingSceneData: any = null
 let pendingMessages: Array<Record<string, unknown>> = []
 
 // 开发环境下暴露调试接口
-if (process.env.NODE_ENV === 'development') {
+if (import.meta.env.DEV) {
   ;(window as any).__WS_DEBUG__ = {
     getWsInstance: () => wsInstance,
     getPendingSceneData: () => pendingSceneData,
@@ -277,9 +277,6 @@ if (process.env.NODE_ENV === 'development') {
     },
   }
 }
-
-// 延迟导出 store 实例以便调试（在文件末尾定义）
-let playStoreInstance: typeof usePlayStore | null = null
 
 function getReconnectDelay(): number {
   return Math.min(BASE_DELAY * Math.pow(2, reconnectAttempts), 60000)
@@ -785,10 +782,7 @@ export const usePlayStore = create<PlayState>()(
   }))
 )
 
-// 在 store 创建后赋值，避免初始化顺序错误
-playStoreInstance = usePlayStore
-
 // 如果是开发环境，暴露到全局用于调试
-if (process.env.NODE_ENV === 'development') {
+if (import.meta.env.DEV) {
   ;(window as any).usePlayStore = usePlayStore
 }

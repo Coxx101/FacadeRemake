@@ -1,20 +1,19 @@
 import { useState, useEffect } from 'react'
-import {
-  ClipboardList, Lock, Zap, Sliders,
-} from 'lucide-react'
+import './StoryletModal.css'
+import { StateKey, RuleValue } from '../shared/StoryRuleFields'
 import { useStore } from '../../store/useStore'
 import type { Storylet, Condition, WorldStateEffect, SalienceModifier } from '../../types'
 import { inputStyle, selectStyle, addBtnStyle, removeBtnStyle } from '../inspector/Inspector'
 import KeyInput from '../shared/KeyInput'
 
 const TABS = [
-  { key: 'basic',      icon: <ClipboardList size={15} />, label: '基础' },
-  { key: 'conditions', icon: <Lock size={15} />,         label: '条件' },
-  { key: 'effects',    icon: <Zap size={15} />,          label: '效果' },
-  { key: 'schedule',   icon: <Sliders size={15} />,      label: '调度与分值' },
+  { key: 'conditions', label: '何时进入', hint: '阶段与前提' },
+  { key: 'basic', label: '这一幕', hint: '目标与演出' },
+  { key: 'effects', label: '完成之后', hint: '结果与去向' },
 ] as const
 
 type TabKey = typeof TABS[number]['key']
+type SetFn = <K extends keyof Storylet>(key: K, value: Storylet[K]) => void
 
 export default function StoryletModal() {
   const isOpen = useStore((s) => s.isStoryletModalOpen)
@@ -22,187 +21,95 @@ export default function StoryletModal() {
   const storylets = useStore((s) => s.storylets)
   const saveStorylet = useStore((s) => s.saveStorylet)
   const closeModal = useStore((s) => s.closeStoryletModal)
-
   const original = storylets.find((sl) => sl.id === selectedId)
-  const [form, setForm] = useState<Storylet | null>(original ?? null)
-  const [tab, setTab] = useState<TabKey>('basic')
-
+  const [form, setForm] = useState<Storylet | null>(null)
+  const [tab, setTab] = useState<TabKey>('conditions')
   useEffect(() => {
-    if (original) {
-      setForm({ ...original })
-      setTab('basic')
+    if (isOpen && original) {
+      setForm(structuredClone(original))
+      setTab('conditions')
     }
-  }, [selectedId])
-
+  }, [isOpen, selectedId, original])
+  useEffect(() => {
+    if (!isOpen) return
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); closeModal() } }
+    document.addEventListener('keydown', escape, true)
+    return () => document.removeEventListener('keydown', escape, true)
+  }, [isOpen, closeModal])
   if (!isOpen || !form) return null
-
-  const set = <K extends keyof Storylet>(key: K, value: Storylet[K]) => {
-    setForm((f) => f ? { ...f, [key]: value } : f)
-  }
-
-  const handleSave = () => {
-    if (form) { saveStorylet(form); closeModal() }
-  }
-
+  const set: SetFn = (key, value) => setForm((f) => f ? { ...f, [key]: value } : f)
+  const valid = form.title.trim() && form.narrative_goal.trim() && form.phase_tags.length > 0
+    && form.conditions.every((c) => c.type !== 'player_input_keyword' && c.key.trim())
+    && form.effects.every((e) => e.key.trim())
   return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 1000,
-        background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}
-      onClick={(e) => { if (e.target === e.currentTarget) closeModal() }}
-    >
-      <div
-        className="fade-in bevel-out"
-        style={{
-          width: '720px', maxHeight: '85vh',
-          background: '#C0C0C0',
-          overflow: 'hidden',
-          display: 'flex', flexDirection: 'column',
-        }}
-      >
-        {/* 头部 */}
-        <div className="panel-header" style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '4px 10px',
-        }}>
-          <div>
-            <div style={{ color: '#fff', fontSize: '11px', fontFamily: '"Courier New",monospace', opacity: 0.8 }}>
-              Storylet
-            </div>
-            <div style={{ color: '#fff', fontWeight: 700, fontSize: '14px' }}>
-              {form.title || form.id}
-            </div>
-          </div>
-          <button
-            onClick={closeModal}
-            className="title-bar-btn"
-            style={{ width: '18px', height: '16px', fontSize: '10px' }}
-          >×</button>
+    <div className="story-overlay" onClick={(e) => { if (e.target === e.currentTarget) closeModal() }}>
+      <div className="story-dialog bevel-out" role="dialog" aria-modal="true" aria-label="编辑剧情片段">
+        <header className="panel-header" style={{ padding: '12px 18px', justifyContent: 'space-between' }}>
+          <div><small>剧情片段 · Storylet</small><div style={{ fontSize: 18, marginTop: 4 }}>{form.title || '新片段'}</div></div>
+          <button onClick={closeModal} aria-label="关闭编辑" className="title-bar-btn">×</button>
+        </header>
+        <div className="story-steps" role="tablist" aria-label="片段设计步骤">
+          {TABS.map(({ key, label, hint }, index) => (
+            <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={tab === key ? 'active' : ''}>
+              <span className="story-step-number">{index + 1}</span><span>{label}<small>{hint}</small></span>
+            </button>
+          ))}
         </div>
-
-        {/* 主体：左侧 Tab + 右侧内容 */}
-        <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-          {/* 左侧 Tab 列 */}
-          <div style={{
-            width: '110px', flexShrink: 0, borderRight: '2px solid #808080',
-            background: '#d0d0d0', padding: '4px 0',
-          }}>
-            {TABS.map(({ key, icon, label }) => (
-              <button
-                key={key}
-                onClick={() => setTab(key)}
-                style={{
-                  width: '100%', padding: '6px 10px',
-                  background: tab === key ? '#000080' : 'transparent',
-                  border: 'none',
-                  color: tab === key ? '#fff' : '#000',
-                  fontSize: '12px', fontWeight: tab === key ? 600 : 400,
-                  cursor: 'pointer', display: 'flex', alignItems: 'center',
-                  gap: '8px', textAlign: 'left',
-                  transition: 'all 0.15s',
-                }}
-              >
-                <span>{icon}</span>
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* 右侧内容区 — 固定最小高度防跳变 */}
-          <div style={{ flex: 1, overflow: 'auto', padding: '20px', minHeight: '380px' }}>
-            {tab === 'basic'      && <BasicTab form={form} set={set} />}
-            {tab === 'conditions' && <ConditionsTab form={form} set={set} />}
-            {tab === 'effects'    && <EffectsTab form={form} set={set} />}
-            {tab === 'schedule'   && <ScheduleSalienceTab form={form} set={set} />}
-          </div>
+        <div className="story-content" role="tabpanel">
+          {tab === 'conditions' && <ConditionsTab form={form} set={set} />}
+          {tab === 'basic' && <BasicTab form={form} set={set} />}
+          {tab === 'effects' && <EffectsTab form={form} set={set} />}
         </div>
-
-        {/* 底部按钮 — 90s bevel 风格 */}
-        <div style={{
-          padding: '10px 20px', borderTop: '2px solid #808080',
-          display: 'flex', justifyContent: 'flex-end', gap: '8px',
-          background: '#C0C0C0',
-        }}>
-          <button onClick={closeModal}
-            className="bevel-out"
-            style={{
-              padding: '5px 18px',
-              background: '#C0C0C0',
-              border: '2px solid',
-              borderColor: '#ffffff #808080 #808080 #ffffff',
-              color: '#000',
-              fontSize: '12px', fontWeight: 400, cursor: 'pointer',
-              fontFamily: '"MS Sans Serif", sans-serif',
-            }}>
-            取消
-          </button>
-          <button onClick={handleSave}
-            className="bevel-out"
-            style={{
-              padding: '5px 22px',
-              background: '#C0C0C0',
-              border: '2px solid',
-              borderColor: '#ffffff #808080 #808080 #ffffff',
-              color: '#0000FF',
-              fontSize: '12px', fontWeight: 600, cursor: 'pointer',
-              fontFamily: '"MS Sans Serif", sans-serif',
-            }}>
-            保存
-          </button>
-        </div>
+        <footer className="story-footer">
+          <span>{!valid ? '请填写标题、目标、阶段和规则；旧版关键词需改成状态条件。' : '保存后生效；取消将放弃本次修改。'}</span>
+          <button className="bevel-out" onClick={closeModal}>取消</button>
+          <button className="bevel-out" disabled={!valid} onClick={() => { saveStorylet(form); closeModal() }}>保存片段</button>
+        </footer>
       </div>
     </div>
   )
 }
 
-// ── 各 Tab 内容 ───────────────────────────────────────────────────────────────
-
-type SetFn = <K extends keyof Storylet>(key: K, value: Storylet[K]) => void
-
 function BasicTab({ form, set }: { form: Storylet; set: SetFn }) {
+  const characters = useStore((s) => s.characters)
+  const instructions = (form.content.character_instructions ?? {}) as Record<string, string>
+  const content = (key: string, value: unknown) => set('content', { ...form.content, [key]: value })
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      <Row>
-        <Field label="ID">
-          <input value={form.id} readOnly style={{ ...inputStyle, background: '#d0d0d0', cursor: 'not-allowed' }} />
-        </Field>
-      </Row>
-      <Row>
-        <Field label="标题">
-          <input value={form.title} onChange={(e) => set('title', e.target.value)} style={inputStyle} />
-        </Field>
-      </Row>
-      <Row>
-        <Field label="叙事目标 (narrative_goal)">
-          <textarea
-            value={form.narrative_goal}
-            onChange={(e) => set('narrative_goal', e.target.value)}
-            rows={3}
-            style={{ ...inputStyle, resize: 'vertical' }}
-            placeholder="此 Storylet 要推进什么叙事目标？"
-          />
-        </Field>
-      </Row>
-      <div style={{ display: 'flex', gap: '12px' }}>
-        <Field label="最大回合数 (max_turns)" style={{ flex: 1 }}>
-          <input
-            type="number" min={1} max={99}
-            value={form.max_turns ?? 8}
-            onChange={(e) => set('max_turns', Math.max(1, Number(e.target.value)))}
-            style={inputStyle}
-          />
-        </Field>
-        <Field label="Phase Tags" style={{ flex: 1 }}>
-          <TagInput
-            tags={form.phase_tags}
-            onChange={(t) => set('phase_tags', t)}
-          />
-        </Field>
-      </div>
+    <div className="story-stack">
+      <SectionHint>一个片段只推进一件事。写清楚可观察的完成目标，让角色围绕它自然回应玩家。</SectionHint>
+      <Field label="片段标题"><input aria-label="片段标题" value={form.title} onChange={(e) => set('title', e.target.value)} style={inputStyle} /></Field>
+      <Field label="这一幕要达成什么？">
+        <textarea aria-label="这一幕要达成什么" rows={3} value={form.narrative_goal} onChange={(e) => set('narrative_goal', e.target.value)} style={inputStyle} placeholder="例如：两人说出对装修的不同期待，玩家看出分歧。" />
+      </Field>
+      <Field label="演出提示（可选）"><textarea aria-label="演出提示" rows={3} value={String(form.content.director_note ?? '')} onChange={(e) => content('director_note', e.target.value)} style={inputStyle} placeholder="交代导演需要注意的冲突与节奏，避免预写玩家的行动。" /></Field>
+      <Field label="气氛（可选）"><input aria-label="气氛" value={String(form.content.tone ?? '')} onChange={(e) => content('tone', e.target.value)} style={inputStyle} placeholder="例如：表面轻松，话里有刺" /></Field>
+      <details className="story-details"><summary>给角色的单独提示（可选）</summary>
+        <SectionHint>仅交给对应角色。不要在另一人的提示里写入他尚不知道的秘密。</SectionHint>
+        {characters.map((c) => <Field key={c.id} label={c.name}><textarea aria-label={`${c.name} 的演出提示`} rows={2} style={inputStyle} value={instructions[c.id] ?? ''} onChange={(e) => content('character_instructions', { ...instructions, [c.id]: e.target.value })} /></Field>)}
+      </details>
+      <details className="story-details"><summary>高级设置 · 时长与调度</summary>
+        <SectionHint>通常保留默认值。只有多个片段同时符合条件时，分值才用于排序。</SectionHint>
+        <Field label="最多等待的玩家回合"><input aria-label="最多等待的玩家回合" type="number" min={1} max={99} value={form.max_turns ?? 8} onChange={(e) => set('max_turns', Math.min(99, Math.max(1, Number(e.target.value))))} style={inputStyle} /></Field>
+        <SectionHint>达到回合上限时，引擎会强制完成片段并应用结果。</SectionHint>
+        <ScheduleSalienceTab form={form} set={set} />
+        <Field label="内部标识"><input readOnly value={form.id} style={inputStyle} /></Field>
+      </details>
     </div>
   )
+}
+
+function PhasePicker({ form, set }: { form: Storylet; set: SetFn }) {
+  const landmarks = useStore((s) => s.landmarks)
+  const phases = [...new Set(landmarks.filter((l) => !l.is_ending).map((l) => l.phase_tag))]
+  const unknown = form.phase_tags.filter((tag) => !phases.includes(tag))
+  return <Field label="在哪个故事阶段发生？">
+    <div className="story-phase-list">{phases.map((tag) => <label key={tag}>
+      <input type="checkbox" checked={form.phase_tags.includes(tag)} onChange={(e) => set('phase_tags', e.target.checked ? [...form.phase_tags, tag] : form.phase_tags.filter((t) => t !== tag))} />
+      {landmarks.filter((l) => l.phase_tag === tag && !l.is_ending).map((l) => l.title).join(' / ')}
+    </label>)}</div>
+    {!phases.length && <SectionHint>先在画布上创建一个故事阶段。</SectionHint>}
+    <details className="story-details"><summary>自定义阶段标签{unknown.length ? `（${unknown.join('、')}）` : ''}</summary><TagInput tags={form.phase_tags} onChange={(tags) => set('phase_tags', tags)} /></details>
+  </Field>
 }
 
 function ConditionsTab({ form, set }: { form: Storylet; set: SetFn }) {
@@ -215,10 +122,10 @@ function ConditionsTab({ form, set }: { form: Storylet; set: SetFn }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      <SectionHint>前置条件（AND 关系，全部满足才可触发）</SectionHint>
+      <PhasePicker form={form} set={set} /><SectionHint>下面的条件全部满足，片段才进入候选。没有条件时，只受所属阶段限制。</SectionHint>
 
       {form.conditions.length === 0 && (
-        <div style={emptyHint}>无前置条件，始终可触发</div>
+        <div style={emptyHint}>在所选阶段内，不需要额外前提</div>
       )}
 
       {form.conditions.map((c, i) => (
@@ -229,35 +136,24 @@ function ConditionsTab({ form, set }: { form: Storylet; set: SetFn }) {
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             <select
               value={c.type}
-              onChange={(e) => updateCond(i, { type: e.target.value as Condition['type'] })}
+              onChange={(e) => updateCond(i, { type: e.target.value as Condition['type'], key: '', op: '==', value: e.target.value === 'flag_check' ? true : e.target.value === 'quality_check' ? 0 : '' })}
               style={{ ...selectStyle, width: '130px' }}
             >
-              <option value="flag_check">flag_check</option>
-              <option value="quality_check">quality_check</option>
-              <option value="player_input_keyword">keyword</option>
+              <option value="flag_check">事件状态</option>
+              <option value="quality_check">数值</option>
+              {c.type === 'player_input_keyword' && <option value="player_input_keyword">旧版关键词（请改为状态条件）</option>}
             </select>
-            <KeyInput
-              value={c.key}
-              onChange={(key) => updateCond(i, { key })}
-              filter={c.type === 'flag_check' ? 'flag' : c.type === 'quality_check' ? 'quality' : undefined}
-              style={{ fontSize: '12px' }}
-              placeholder="world state key"
-            />
+            <StateKey value={c.key} kind={c.type === 'quality_check' ? 'quality' : 'flag'} onChange={(key) => updateCond(i, { key })} />
             <select
               value={c.op}
               onChange={(e) => updateCond(i, { op: e.target.value as Condition['op'] })}
               style={{ ...selectStyle }}
             >
-              {['==', '!=', '>', '>=', '<', '<='].map((op) => (
-                <option key={op} value={op}>{op}</option>
+              {(c.type === 'flag_check' ? ['==', '!='] : ['==', '!=', '>', '>=', '<', '<=']).map((op) => (
+                <option key={op} value={op}>{{'==': '是', '!=': '不是', '>': '大于', '>=': '至少', '<': '小于', '<=': '至多'}[op]}</option>
               ))}
             </select>
-            <input
-              value={String(c.value ?? '')}
-              onChange={(e) => updateCond(i, { value: e.target.value })}
-              style={{ ...inputStyle, width: '80px' }}
-              placeholder="value"
-            />
+            <RuleValue kind={c.type === 'quality_check' ? 'quality' : 'flag'} stateKey={c.key} value={c.value} onChange={(value) => updateCond(i, { value })} />
             <button onClick={() => removeCond(i)} style={removeBtnStyle}>×</button>
           </div>
         </div>
@@ -267,7 +163,7 @@ function ConditionsTab({ form, set }: { form: Storylet; set: SetFn }) {
 
       <div style={{ marginTop: '8px', paddingTop: '12px', borderTop: '2px solid #808080' }}>
         <div style={{ color: '#444', fontSize: '11px', marginBottom: '4px', fontWeight: 600 }}>
-          重复性 (repeatability)
+          可以重复发生吗？
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <select
@@ -275,13 +171,13 @@ function ConditionsTab({ form, set }: { form: Storylet; set: SetFn }) {
             onChange={(e) => set('repeatability', e.target.value as Storylet['repeatability'])}
             style={{ ...selectStyle }}
           >
-            <option value="never">never（触发一次）</option>
-            <option value="unlimited">unlimited（无限重复）</option>
-            <option value="cooldown">cooldown（冷却期）</option>
+            <option value="never">只发生一次</option>
+            <option value="unlimited">可以重复</option>
+            <option value="cooldown">间隔几回合后重复</option>
           </select>
           {form.repeatability === 'cooldown' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ color: '#444', fontSize: '12px' }}>Cooldown 回合数：</span>
+              <span style={{ color: '#444', fontSize: '12px' }}>间隔回合：</span>
               <input
                 type="number" min={1}
                 value={form.cooldown ?? 5}
@@ -306,9 +202,9 @@ function EffectsTab({ form, set }: { form: Storylet; set: SetFn }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <SectionHint>后置效果（Storylet 首次触发时执行一次）</SectionHint>
+      <SectionHint>目标达成或达到回合上限后，才应用以下结果。进入片段时不会立即执行。</SectionHint>
 
-      {form.effects.length === 0 && <div style={emptyHint}>无后置效果</div>}
+      {form.effects.length === 0 && <div style={emptyHint}>完成后不改变故事状态</div>}
 
       {form.effects.map((e, i) => (
         <div key={i} className="bevel-in" style={{
@@ -318,27 +214,17 @@ function EffectsTab({ form, set }: { form: Storylet; set: SetFn }) {
         }}>
           <select
             value={e.type}
-            onChange={(ev) => updateEffect(i, { type: ev.target.value as WorldStateEffect['type'] })}
+            onChange={(ev) => updateEffect(i, { type: ev.target.value as WorldStateEffect['type'], key: '', value: ev.target.value === 'set_flag' ? true : 0, amount: 1 })}
             style={{ ...selectStyle, width: '150px' }}
           >
-            <option value="set_flag">set_flag</option>
-            <option value="set_quality">set_quality</option>
-            <option value="increment_quality">increment_quality</option>
-            <option value="decrement_quality">decrement_quality</option>
+            <option value="set_flag">更新事件状态</option>
+            <option value="set_quality">设为数值</option>
+            <option value="increment_quality">数值增加</option>
+            <option value="decrement_quality">数值减少</option>
           </select>
-          <KeyInput
-            value={e.key}
-            onChange={(key) => updateEffect(i, { key })}
-            filter={e.type.includes('flag') ? 'flag' : e.type.includes('quality') || e.type.includes('increment') || e.type.includes('decrement') ? 'quality' : undefined}
-            placeholder="key"
-          />
+          <StateKey value={e.key} kind={e.type === 'set_flag' ? 'flag' : 'quality'} onChange={(key) => updateEffect(i, { key })} />
           {(e.type === 'set_flag' || e.type === 'set_quality') ? (
-            <input
-              value={String(e.value ?? '')}
-              onChange={(ev) => updateEffect(i, { value: ev.target.value })}
-              style={{ ...inputStyle, width: '90px' }}
-              placeholder="value"
-            />
+            <RuleValue kind={e.type === 'set_flag' ? 'flag' : 'quality'} stateKey={e.key} value={e.value ?? (e.type === 'set_flag' ? true : 0)} onChange={(value) => updateEffect(i, { value })} />
           ) : (
             <input
               type="number"
@@ -351,7 +237,8 @@ function EffectsTab({ form, set }: { form: Storylet; set: SetFn }) {
         </div>
       ))}
 
-      <button onClick={addEffect} style={addBtnStyle}>+ 添加效果</button>
+      <button onClick={addEffect} style={addBtnStyle}>+ 添加完成结果</button>
+      <NextStages form={form} />
     </div>
   )
 }
@@ -378,47 +265,12 @@ function ScheduleSalienceTab({ form, set }: { form: Storylet; set: SetFn }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* ── 调度 ── */}
-      <div style={{ paddingBottom: '12px', borderBottom: '2px solid #808080' }}>
-        <div style={{ color: '#444', fontSize: '12px', fontWeight: 700, marginBottom: '10px' }}>调度</div>
-        <div style={{ display: 'flex', gap: '12px', marginBottom: '10px' }}>
-          <Field label="粘性 (sticky)" style={{ flex: 1 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', cursor: 'pointer' }}>
-              <input
-                type="checkbox" checked={form.sticky}
-                onChange={(e) => set('sticky', e.target.checked)}
-                style={{ width: '16px', height: '16px', accentColor: '#000080' }}
-              />
-              <span style={{ color: '#444', fontSize: '12px' }}>一旦触发持续置顶</span>
-            </label>
-          </Field>
-          <Field label="优先级覆盖" style={{ flex: 1 }}>
-            <input
-              type="number"
-              value={form.priority_override ?? ''}
-              onChange={(e) => set('priority_override', e.target.value ? Number(e.target.value) : undefined)}
-              style={inputStyle}
-              placeholder="默认（无覆盖）"
-            />
-          </Field>
-        </div>
-        <Field label="被打断时行为 (on_interrupt)">
-          <select
-            value={form.on_interrupt}
-            onChange={(e) => set('on_interrupt', e.target.value as Storylet['on_interrupt'])}
-            style={{ ...selectStyle, width: '100%' }}
-          >
-            <option value="pause">pause — 暂停，待下次继续</option>
-            <option value="abort">abort — 中止，不再触发</option>
-            <option value="continue">continue — 忽略打断继续</option>
-          </select>
-        </Field>
-      </div>
+      <Field label="额外优先分（可选）"><input type="number" value={form.priority_override ?? ''} onChange={(e) => set('priority_override', e.target.value ? Number(e.target.value) : undefined)} style={inputStyle} placeholder="留空时不额外加分" /></Field>
 
       {/* ── Salience ── */}
       <div>
-        <div style={{ color: '#444', fontSize: '12px', fontWeight: 700, marginBottom: '10px' }}>Salience 分值</div>
-        <Field label="基础分 (base)">
+        <div style={{ color: '#444', fontSize: '12px', fontWeight: 700, marginBottom: '10px' }}>候选片段排序</div>
+        <Field label="基础优先分">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <input
               type="range" min={0} max={20} value={base}
@@ -436,7 +288,7 @@ function ScheduleSalienceTab({ form, set }: { form: Storylet; set: SetFn }) {
             color: '#444', fontSize: '11px', marginBottom: '10px', fontWeight: 600,
             display: 'flex', justifyContent: 'space-between',
           }}>
-            <span>修正器 (modifiers)</span>
+            <span>根据数值调整优先分</span>
             <span style={{ color: '#808080' }}>key ≥ threshold → +bonus / -penalty</span>
           </div>
 
@@ -471,7 +323,7 @@ function ScheduleSalienceTab({ form, set }: { form: Storylet; set: SetFn }) {
               <button onClick={() => removeMod(i)} style={removeBtnStyle}>×</button>
             </div>
           ))}
-          <button onClick={addMod} style={addBtnStyle}>+ 修正器</button>
+          <button onClick={addMod} style={addBtnStyle}>+ 添加分值规则</button>
         </div>
       </div>
     </div>
@@ -480,8 +332,19 @@ function ScheduleSalienceTab({ form, set }: { form: Storylet; set: SetFn }) {
 
 // ── 小工具组件 ────────────────────────────────────────────────────────────────
 
-function Row({ children }: { children: React.ReactNode }) {
-  return <div>{children}</div>
+function NextStages({ form }: { form: Storylet }) {
+  const landmarks = useStore((s) => s.landmarks)
+  const definition = useStore((s) => s.worldStateDefinition)
+  const label = (key: string) => [...definition.flags, ...definition.qualities].find((v) => v.key === key)?.label || key
+  const stages = landmarks.filter((l) => !l.is_ending && form.phase_tags.includes(l.phase_tag))
+  return <div className="story-details"><strong>完成后可能去哪里？</strong>
+    <SectionHint>片段结果改变状态；阶段是否跳转，取决于画布上的连线条件全部满足。</SectionHint>
+    {stages.flatMap((l) => l.transitions.map((t, i) => <p key={`${l.id}-${i}`} style={{ fontSize: 12, lineHeight: 1.7 }}>
+      {l.title} → <b>{landmarks.find((next) => next.id === t.target_id)?.title ?? t.target_id}</b><br />
+      {t.conditions.length ? t.conditions.map((c) => `${label(c.key)} ${c.op === '==' ? '是' : c.op} ${c.value === true ? '已发生' : c.value === false ? '未发生' : c.value}`).join('，并且 ') : '无条件跳转（请检查是否符合预期）'}
+    </p>))}
+    {!stages.some((l) => l.transitions.length) && <SectionHint>没有阶段跳转规则，完成后继续选择本阶段的片段。</SectionHint>}
+  </div>
 }
 
 function Field({ label, children, style }: { label: string; children: React.ReactNode; style?: React.CSSProperties }) {

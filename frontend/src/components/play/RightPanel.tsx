@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Bug, Trash2, ChevronDown, ChevronRight, Send, ArrowDownCircle } from 'lucide-react'
 import { usePlayStore } from '../../store/usePlayStore'
 import { useStore } from '../../store/useStore'
-import type { ChatMessage, LlmDebugEntry, PipelineEvent } from '../../store/usePlayStore'
+import type { LlmDebugEntry, PipelineEvent } from '../../store/usePlayStore'
 
 // ── log 类型色 ──
 const TYPE_COLORS: Record<string, { bg: string; fg: string }> = {

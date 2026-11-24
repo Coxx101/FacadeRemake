@@ -218,7 +218,8 @@ class GameEngine:
             content.setdefault("narrative_goal", self.current_storylet.narrative_goal)
             snapshot = (content, deepcopy(self.world_state.to_dict()),
                         list(self.state_manager.get_conversation_history()),
-                        deepcopy(self.location_manager.get_all_entity_locations()) if self.location_manager else {},
+                        {key: value for key, value in self.location_manager.get_all_entity_locations().items()
+                         if key in self._character_agents} if self.location_manager else {},
                         deepcopy(self.location_manager.get_all_locations()) if self.location_manager else [])
             if self.location_manager:
                 snapshot[1]["player_location"] = self.location_manager.get_player_location()
@@ -336,7 +337,9 @@ class GameEngine:
             if analysis.world_state_effects:
                 narrative_result = self.state_manager.apply_effects_batch(
                     effects=analysis.world_state_effects,
-                    is_narrative_trigger=True,
+                    is_narrative_trigger=not (
+                        analysis.matched_ids and all(cid.startswith("choice:") for cid in analysis.matched_ids)
+                    ),
                     hint="玩家偏离目标输入触发的状态变化",
                     turn=self.current_turn
                 )
@@ -344,6 +347,13 @@ class GameEngine:
                     f"应用 {len(analysis.world_state_effects)} 个 effects → 叙事流转")
         elif analysis.gate2_opened:
             self._emit_pipeline("gate2", "on_goal", "输入在叙事目标内")
+            if analysis.world_state_effects:
+                narrative_result = self.state_manager.apply_effects_batch(
+                    effects=analysis.world_state_effects,
+                    is_narrative_trigger=False,
+                    hint="玩家明确回应了配置中的选择",
+                    turn=self.current_turn,
+                )
 
         # ── 第五步：Gate3 处理 ──
         if analysis.gate3_opened:
@@ -466,9 +476,13 @@ class GameEngine:
         if self.current_storylet and "narrative_goal" not in effective_content:
             effective_content["narrative_goal"] = getattr(self.current_storylet, "narrative_goal", "")
 
-        narrative_goal = effective_content.get("narrative_goal", "")
         tone = effective_content.get("tone", "neutral")
-        director_instruction = f"叙事目标：{narrative_goal}\n情绪基调：{tone}"
+        # Global goals can contain another character's unrevealed secrets.
+        # Only authored actor-facing directions and the current beat are passed on.
+        director_instruction = f"情绪基调：{tone}"
+        actor_instruction = effective_content.get("character_instructions", {}).get(character, "")
+        if actor_instruction:
+            director_instruction += f"\n{actor_instruction}"
 
         if beat_intent:
             director_instruction += f"\n[Beat 意图] {beat_intent}"
@@ -488,12 +502,19 @@ class GameEngine:
 
         agent = self.get_character_agent(character)
 
+        perception_source = self.world_state.to_dict()
+        if self.location_manager:
+            # LocationManager is the spatial authority; successful actions also update WorldState.
+            perception_source["entity_positions"] = self.location_manager.get_all_entity_locations()
+            perception_source["entity_positions"]["player"] = self.location_manager.get_player_location()
+
         result = agent.generate_response(
-            player_input, effective_content, self.world_state.to_dict(),
+            player_input, {"tone": tone}, perception_source,
             self.state_manager.get_conversation_history(),
             director_instruction=director_instruction,
             forbidden_topics=forbidden_topics,
             beat_intent=beat_intent, addressee=addressee,
+            conversation_turns=self.state_manager.get_conversation_turns(),
         )
 
         with self._plan_lock:
@@ -503,15 +524,34 @@ class GameEngine:
             dialogue = result.get("dialogue", "")
             actions = result.get("actions", "")
             dialogue = self._clean_response_prefix(dialogue, character)
+            action_failure = False
+            if actions:
+                from facade_remake.engine.action_executor import ActionExecutor
+                from facade_remake.engine.output_parser import InvalidActionError, InvalidExpressionError
+                try:
+                    parser = self.container.output_parser
+                    parsed = ActionExecutor(parser, self.location_manager, self.state_manager).execute(character, actions)
+                    actions = parser.serialize(parsed)
+                    self._emit_pipeline("action", "executed", actions)
+                    if self.event_loop and parsed.world_state_effects:
+                        self.event_loop.emit("state_change", {})
+                except (InvalidActionError, InvalidExpressionError) as exc:
+                    action_failure = True
+                    actions = ""
+                    self._emit_pipeline("action", "rejected", str(exc))
+                    self.state_manager.append_conversation_history(f"系统: {character} 的动作未执行：{exc}")
 
             character_line(character, dialogue, actions, thought, self.debug_mode)
 
             if self.event_loop:
                 self.event_loop.emit("character_speaking", character, dialogue, actions, thought)
+                if action_failure:
+                    self.event_loop.emit("narrator_text", f"（{character} 未能完成刚才的动作。）")
 
             history_line = self._format_history_line(character, dialogue, actions)
             if history_line:
-                self.state_manager.append_conversation_history(history_line)
+                self.state_manager.append_dialogue_turn(
+                    character, addressee or "player", dialogue, actions)
 
             return len(dialogue) + len(actions)
 
@@ -615,6 +655,8 @@ class GameEngine:
         new_loc_obj = self.location_manager.get_location(location_id)
 
         success, message = self.location_manager.move_player(location_id)
+        if success:
+            self.world_state.set_player_location(self.location_manager.get_player_location())
 
         if success and old_loc_obj and new_loc_obj:
             # ── 第一步：记录对话历史（和 handle_player_input 一致）──

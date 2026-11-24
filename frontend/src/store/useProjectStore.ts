@@ -19,7 +19,7 @@ function createDefaultProject(): StoryProjectMeta {
   return {
     id: 'default_project',
     name: '晚餐派对',
-    description: '一个关于婚姻与秘密的互动叙事故事。Trip 和 Grace 的婚姻在这个夜晚面临最终考验。',
+    description: '从做客、分歧到坦白与决定。4 个故事阶段、2 种结局，展示剧情片段如何通过状态衔接。',
     createdAt: now,
     updatedAt: now,
     snapshot: {
@@ -63,6 +63,7 @@ export interface ProjectStoreState {
   // ── 项目 CRUD ──
   /** 新建项目（空模板） */
   createProject: (name: string, description?: string) => StoryProjectMeta
+  createTemplateProject: () => StoryProjectMeta
   /** 更新项目元信息 */
   updateProjectMeta: (id: string, patch: Partial<Pick<StoryProjectMeta, 'name' | 'description'>>) => void
   /** 保存项目快照（从当前 useStore 数据写入） */
@@ -88,6 +89,16 @@ export interface ProjectStoreState {
 
 export const useProjectStore = create<ProjectStoreState>()((set, get) => ({
   projects: loadFromStorage(),
+
+  createTemplateProject: () => {
+    const project = { ...createDefaultProject(), id: generateId(), name: '晚餐派对 · 简化版' }
+    set((s) => {
+      const projects = [...s.projects, project]
+      saveToStorage(projects)
+      return { projects }
+    })
+    return project
+  },
 
   createProject: (name, description = '') => {
     const now = new Date().toISOString()

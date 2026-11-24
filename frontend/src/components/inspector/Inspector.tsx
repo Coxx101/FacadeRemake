@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Box, Flag, Layers } from 'lucide-react'
 import { useStore } from '../../store/useStore'
-import type { Landmark, WorldStateEffect } from '../../types'
-import KeyInput from '../shared/KeyInput'
+import type { Landmark } from '../../types'
 import TransitionsTab from './TransitionsTab'
 import StoryletPool from './StoryletPool'
 
@@ -93,7 +92,7 @@ export default function Inspector() {
               transition: 'background 0.1s',
             }}
           >
-            {tab === 'properties' ? '属性' : `出边 (${landmark.transitions.length})`}
+            {tab === 'properties' ? '阶段内容' : `下一阶段 (${landmark.transitions.length})`}
           </button>
         ))}
       </div>
@@ -114,114 +113,30 @@ export default function Inspector() {
 
 // ── 属性 Tab ─────────────────────────────────────────────────────────────────
 
-function PropertiesTab({
-  landmark,
-  onUpdate,
-}: {
-  landmark: Landmark
-  onUpdate: (id: string, patch: Partial<Landmark>) => void
+function PropertiesTab({ landmark, onUpdate }: {
+  landmark: Landmark; onUpdate: (id: string, patch: Partial<Landmark>) => void
 }) {
   const [form, setForm] = useState({ ...landmark })
   const storylets = useStore((s) => s.storylets)
-
-  useEffect(() => { setForm({ ...landmark }) }, [landmark.id])
-
+  useEffect(() => setForm({ ...landmark }), [landmark])
+  const set = <K extends keyof Landmark>(key: K, value: Landmark[K]) => setForm((f) => ({ ...f, [key]: value }))
   const save = () => onUpdate(landmark.id, form)
-
-  const set = (key: keyof Landmark, value: unknown) => {
-    setForm((f) => ({ ...f, [key]: value }))
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      <Field label="ID">
-        <input
-          value={form.id} readOnly
-          style={{ ...inputStyle, background: '#d0d0d0', cursor: 'not-allowed' }}
-        />
-      </Field>
-
-      <Field label="标题">
-        <input
-          value={form.title}
-          onChange={(e) => set('title', e.target.value)}
-          onBlur={save}
-          style={inputStyle}
-        />
-      </Field>
-
-      <Field label="描述">
-        <textarea
-          value={form.description}
-          onChange={(e) => set('description', e.target.value)}
-          onBlur={save}
-          rows={3}
-          style={{ ...inputStyle, resize: 'vertical' }}
-        />
-      </Field>
-
-      <Field label="Phase Tag">
-        <input
-          value={form.phase_tag}
-          onChange={(e) => set('phase_tag', e.target.value)}
-          onBlur={save}
-          style={inputStyle}
-          placeholder="act1, act2, ending ..."
-        />
-      </Field>
-
-      <div style={{ display: 'flex', gap: '10px' }}>
-        <Field label="是否结局" style={{ flex: 1 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={form.is_ending}
-              onChange={(e) => { set('is_ending', e.target.checked); setTimeout(save, 50) }}
-              style={{ width: '16px', height: '16px', accentColor: '#0000FF' }}
-            />
-            <span style={{ color: '#444', fontSize: '12px' }}>is_ending</span>
-          </label>
-        </Field>
-        <Field label="兜底 Storylet (fallback)" style={{ flex: 1 }}>
-          <select
-            value={form.fallback_storylet ?? ''}
-            onChange={(e) => { set('fallback_storylet', e.target.value || undefined); setTimeout(save, 50) }}
-            style={selectStyle}
-          >
-            <option value="">无</option>
-            {storylets.map(s => (
-              <option key={s.id} value={s.id}>{s.title} ({s.id})</option>
-            ))}
-          </select>
-        </Field>
+  const commit = (patch: Partial<Landmark>) => onUpdate(landmark.id, { ...form, ...patch })
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <Field label="阶段名称"><input value={form.title} onChange={(e) => set('title', e.target.value)} onBlur={save} style={inputStyle} /></Field>
+    <Field label="这一阶段讲什么？"><textarea value={form.description} onChange={(e) => set('description', e.target.value)} onBlur={save} rows={3} style={{ ...inputStyle, resize: 'vertical' }} /></Field>
+    <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}><input type="checkbox" checked={form.is_ending} onChange={(e) => commit({ is_ending: e.target.checked })} />故事在这里结束</label>
+    {form.is_ending && <Field label="结局文本"><textarea value={form.ending_content} onChange={(e) => set('ending_content', e.target.value)} onBlur={save} rows={5} style={{ ...inputStyle, resize: 'vertical' }} /></Field>}
+    {!form.is_ending && <Field label="这一阶段还不能说出的词（可选）"><TagInput tags={form.narrative_constraints?.forbidden_reveals ?? []} onChange={(tags) => commit({ narrative_constraints: { ...form.narrative_constraints, forbidden_reveals: tags } })} /></Field>}
+    <details style={{ fontSize: 12, borderTop: '1px solid #999', paddingTop: 12 }}>
+      <summary style={{ cursor: 'pointer' }}>高级 · 阶段关联与备用片段</summary>
+      <div style={{ display: 'grid', gap: 12, marginTop: 12 }}>
+        <Field label="内部标识"><input value={form.id} readOnly style={inputStyle} /></Field>
+        <Field label="阶段标签（用于关联剧情片段）"><input value={form.phase_tag} onChange={(e) => set('phase_tag', e.target.value)} onBlur={save} style={inputStyle} /></Field>
+        <Field label="没有合适片段时使用"><select value={form.fallback_storylet ?? ''} onChange={(e) => commit({ fallback_storylet: e.target.value || undefined })} style={{ ...selectStyle, width: '100%' }}><option value="">无</option>{storylets.map((sl) => <option key={sl.id} value={sl.id}>{sl.title || sl.id}</option>)}</select></Field>
       </div>
-
-      {form.is_ending && (
-        <Field label="结局文本">
-          <textarea
-            value={form.ending_content}
-            onChange={(e) => set('ending_content', e.target.value)}
-            onBlur={save}
-            rows={4}
-            style={{ ...inputStyle, resize: 'vertical' }}
-            placeholder="结局叙事文本..."
-          />
-        </Field>
-      )}
-
-      <SectionTitle>叙事约束</SectionTitle>
-
-      <Field label="禁止揭露的信息">
-        <TagInput
-          tags={form.narrative_constraints?.forbidden_reveals ?? []}
-          onChange={(tags) => {
-            set('narrative_constraints', { ...form.narrative_constraints, forbidden_reveals: tags })
-            setTimeout(save, 50)
-          }}
-        />
-      </Field>
-    </div>
-  )
+    </details>
+  </div>
 }
 
 // ── 小型子组件 ────────────────────────────────────────────────────────────────
@@ -238,19 +153,6 @@ function Field({
       <div style={{ color: '#444', fontSize: '11px', marginBottom: '4px', fontWeight: 600 }}>
         {label}
       </div>
-      {children}
-    </div>
-  )
-}
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{
-      color: '#000', fontSize: '11px', fontWeight: 700,
-      letterSpacing: '0.08em', textTransform: 'uppercase',
-      paddingTop: '4px', paddingBottom: '2px',
-      borderTop: '2px solid #808080',
-    }}>
       {children}
     </div>
   )
@@ -301,67 +203,6 @@ function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: string[
           style={addBtnStyle}
         >+</button>
       </div>
-    </div>
-  )
-}
-
-function EffectListEditor({
-  effects,
-  onChange,
-}: {
-  effects: WorldStateEffect[]
-  onChange: (effects: WorldStateEffect[]) => void
-}) {
-  const addEffect = () =>
-    onChange([...effects, { type: 'set_flag', key: '', value: true }])
-
-  const updateEffect = (i: number, patch: Partial<WorldStateEffect>) => {
-    const next = effects.map((e, idx) => idx === i ? { ...e, ...patch } : e)
-    onChange(next)
-  }
-
-  const removeEffect = (i: number) => onChange(effects.filter((_, idx) => idx !== i))
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      {effects.map((effect, i) => (
-        <div key={i} style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-          <select
-            value={effect.type}
-            onChange={(e) => updateEffect(i, { type: e.target.value as WorldStateEffect['type'] })}
-            style={{ ...selectStyle, width: '120px' }}
-          >
-            <option value="set_flag">set_flag</option>
-            <option value="set_quality">set_quality</option>
-            <option value="increment_quality">increment</option>
-            <option value="decrement_quality">decrement</option>
-          </select>
-          <KeyInput
-            value={effect.key}
-            onChange={(key) => updateEffect(i, { key })}
-            filter={effect.type.includes('flag') ? 'flag' : 'quality'}
-            style={{ fontSize: '11px' }}
-            placeholder="key"
-          />
-          {(effect.type === 'set_flag' || effect.type === 'set_quality') ? (
-            <input
-              value={String(effect.value ?? '')}
-              onChange={(e) => updateEffect(i, { value: e.target.value })}
-              style={{ ...inputStyle, width: '60px', fontSize: '11px' }}
-              placeholder="val"
-            />
-          ) : (
-            <input
-              type="number"
-              value={effect.amount ?? 1}
-              onChange={(e) => updateEffect(i, { amount: Number(e.target.value) })}
-              style={{ ...inputStyle, width: '50px', fontSize: '11px' }}
-            />
-          )}
-          <button onClick={() => removeEffect(i)} style={removeBtnStyle}>×</button>
-        </div>
-      ))}
-      <button onClick={addEffect} style={addBtnStyle}>+ 添加效果</button>
     </div>
   )
 }

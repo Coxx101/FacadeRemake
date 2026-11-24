@@ -1,11 +1,11 @@
 """输出解析器 v2.0 — 解析 LLM 动作序列 → WorldState effects + AnimationCommand
 
-输入格式: [actor][action_id][param][action_id][...][expression]
-示例:     [trip][walk_to][kitchen][say][Hello][happy]
+输入格式: action_id[param]...expression（角色由引擎指定）
+示例:     walk_to[kitchen]say[]happy；兼容旧括号格式
 
 职责:
-  1. 从方括号格式提取 actor / actions / expression
-  2. 识别位置变化动作（walk_to/pick_up/put_down/give）→ 生成 WorldState effects
+  1. 严格解析动作与参数，校验动作库
+  2. 仅 ActionExecutor 执行成功后填写 world_state_effects
   3. 输出保留 AnimationCommand 接口供下游使用
 """
 import re
@@ -13,10 +13,6 @@ from typing import List, Dict, Any, Optional, Set
 from dataclasses import dataclass, field
 
 from config.scenario_schema import ScenarioConfig
-
-
-# ── 位置变化动作类型（这些会生成 WorldState move effects）──────────────
-_POSITION_ACTIONS = {"walk_to", "pick_up", "put_down", "give"}
 
 
 class InvalidActionError(Exception):
@@ -58,88 +54,107 @@ class OutputParser:
         self.valid_actions = {a.id for a in cfg.action_library}
         self.valid_expressions = {e.id for e in cfg.expression_library}
         self.valid_props = {p.id for p in cfg.prop_library}
+        self.pickable_props = {p.id for p in cfg.prop_library if getattr(p, "can_pick_up", True)}
         self.valid_locations = {l.id for l in cfg.location_library}
         self.valid_characters = {c.id for c in cfg.characters}
         self.scenario_config = cfg
 
     # ── 解析入口 ─────────────────────────────────────────────────────
 
-    def parse(self, raw_output: str, current_location: str = "") -> ParsedAction:
-        """解析并验证 LLM 输出 → ParsedAction + WorldState effects
+    def parse(self, raw_output: str, current_location: str = "", actor: str = "") -> ParsedAction:
+        """Canonical: walk_to[kitchen]give[cup][player]happy.
 
-        Args:
-            raw_output: [actor][action][param]... 格式的原始输出
-            current_location: actor 当前位置（用于 put_down 推断物品落点）
-
-        Returns:
-            ParsedAction（含 actions, expression, world_state_effects）
+        Legacy bracket-only sequences remain supported; actor is never model-controlled
+        when an expected actor is supplied. Effects are populated only by the executor.
         """
-        parts = self._extract_bracketed(raw_output)
-        if not parts:
-            raise InvalidActionError("无法解析输出格式")
-
-        actor = parts[0]
-        actions: list[dict] = []
-        expression: Optional[str] = None
-        effects: list[dict] = []
-
-        i = 1
-        while i < len(parts):
-            token = parts[i]
-
-            if token in self.valid_actions:
-                # 收集下一个 token 作为参数（如果存在且不是已知 ID）
-                param = parts[i + 1] if i + 1 < len(parts) and not self._is_known_id(parts[i + 1]) else ""
-                action_data = {"type": token}
-
-                if token == "say" and param:
-                    action_data["dialogue"] = param
-                    i += 1
-                elif token in ["walk_to", "look_at"] and param:
-                    action_data["target"] = param
-                    i += 1
-                elif token in ["pick_up", "put_down", "give", "pour"] and param:
-                    action_data["prop"] = param
-                    i += 1
-
-                actions.append(action_data)
-
-                # ── v2.0: 推导 WorldState effects ──
-                self._add_position_effects(token, param, actor, current_location, effects)
-
-            elif token in self.valid_expressions:
-                expression = token
-            # 否则忽略未知 token
-
-            i += 1
-
-        return ParsedAction(
-            actor=actor,
-            actions=actions,
-            expression=expression,
-            world_state_effects=self._deduplicate_effects(effects),
-        )
-
-    # ── 验证 ─────────────────────────────────────────────────────────
+        raw = raw_output.strip()
+        if raw.startswith("["):
+            tokens = self._extract_bracketed(raw)
+            if not tokens or "".join(f"[{t}]" for t in tokens) != raw:
+                raise InvalidActionError("无效旧版动作格式")
+            legacy_actor = tokens.pop(0)
+            if actor and legacy_actor != actor:
+                raise InvalidActionError("动作角色不匹配")
+            actor = legacy_actor
+            pieces = []
+            while tokens:
+                name = tokens.pop(0)
+                if name in self.valid_expressions:
+                    pieces.append(name)
+                    continue
+                if name not in self.valid_actions:
+                    raise InvalidActionError(f"未知动作: {name}")
+                count = 2 if name == "give" else 1 if name in {"walk_to", "pick_up", "put_down", "look_at", "pour"} else 0
+                params = []
+                for _ in range(count):
+                    if not tokens:
+                        raise InvalidActionError(f"{name} 缺少参数")
+                    params.append(tokens.pop(0))
+                if not count and tokens and tokens[0] not in self.valid_actions | self.valid_expressions:
+                    params.append(tokens.pop(0))
+                pieces.append(name + ("".join(f"[{v}]" for v in params) if params else "[]"))
+            raw = "".join(pieces)
+        if actor not in self.valid_characters:
+            raise InvalidActionError(f"未知角色: {actor}")
+        actions, expression = [], None
+        pos = 0
+        pattern = re.compile(r"([a-z_]+)((?:\[[^\[\]]*\])*)")
+        while pos < len(raw):
+            if raw[pos].isspace():
+                pos += 1
+                continue
+            match = pattern.match(raw, pos)
+            if not match:
+                raise InvalidActionError(f"动作格式错误: {raw[pos:]}")
+            name, brackets = match.groups()
+            params = re.findall(r"\[([^\]]*)\]", brackets)
+            pos = match.end()
+            if name in self.valid_expressions and params in ([], [""]):
+                expression = name
+                continue
+            if name not in self.valid_actions or not brackets:
+                raise InvalidActionError(f"未知动作或缺少括号: {name}")
+            required = 2 if name == "give" else 1 if name in {"walk_to", "pick_up", "put_down", "look_at", "pour"} else 0
+            if required and (len(params) != required or not all(params)):
+                raise InvalidActionError(f"{name} 需要 {required} 个非空参数")
+            if not required and len(params) != 1:
+                raise InvalidActionError(f"{name} 参数格式错误")
+            action = {"type": name, "parameters": params}
+            if name in {"walk_to", "look_at"}:
+                action["target"] = params[0]
+            if name in {"pick_up", "put_down", "give", "pour"}:
+                action["prop"] = params[0]
+            if name == "give":
+                action["target"] = params[1]
+            if name == "say":
+                action["dialogue"] = params[0]
+            actions.append(action)
+        parsed = ParsedAction(actor, actions, expression)
+        self.validate(parsed)
+        return parsed
 
     def validate(self, parsed: ParsedAction):
-        """验证解析结果，不合法时抛出异常"""
+        if parsed.actor not in self.valid_characters:
+            raise InvalidActionError("未知角色")
         for action in parsed.actions:
-            action_type = action.get("type", "")
-            if action_type not in self.valid_actions:
-                raise InvalidActionError(f"'{action_type}' 不在动作库中")
-
-            prop = action.get("prop", "")
-            if prop and prop not in self.valid_props and action_type in ("pick_up", "put_down", "give", "pour"):
-                raise InvalidActionError(f"'{prop}' 不在物品库中")
-
-            target = action.get("target", "")
-            if target and target not in self.valid_locations and target not in self.valid_characters:
-                if action_type in ("walk_to", "look_at"):
-                    raise InvalidActionError(f"'{target}' 不是有效地点或角色")
-
+            kind = action["type"]
+            if kind not in self.valid_actions:
+                raise InvalidActionError(f"未知动作: {kind}")
+            if "prop" in action and action["prop"] not in self.valid_props:
+                raise InvalidActionError(f"未知物品: {action['prop']}")
+            target = action.get("target")
+            if kind == "walk_to" and target not in self.valid_locations:
+                raise InvalidActionError(f"未知地点: {target}")
+            if kind == "give" and (target not in self.valid_characters | {"player"} or target == parsed.actor):
+                raise InvalidActionError(f"无效接收者: {target}")
+            if kind == "look_at" and target not in self.valid_characters | self.valid_props | self.valid_locations | {"player"}:
+                raise InvalidActionError(f"未知注视目标: {target}")
         if parsed.expression and parsed.expression not in self.valid_expressions:
-            raise InvalidExpressionError(f"'{parsed.expression}' 不在表情库中")
+            raise InvalidExpressionError(parsed.expression)
+
+    def serialize(self, parsed: ParsedAction) -> str:
+        return "".join(a["type"] + "".join(f"[{p}]" for p in a["parameters"])
+                       for a in parsed.actions) + (parsed.expression or "")
 
     # ── AnimationCommand 转换（保留接口）────────────────────────────
 
@@ -167,45 +182,3 @@ class OutputParser:
 
     def _extract_bracketed(self, raw: str) -> List[str]:
         return re.findall(r'\[(.*?)\]', raw)
-
-    def _is_known_id(self, token: str) -> bool:
-        return (token in self.valid_actions
-                or token in self.valid_expressions
-                or token in self.valid_props
-                or token in self.valid_locations
-                or token in self.valid_characters)
-
-    def _add_position_effects(self, action_type: str, param: str,
-                               actor: str, current_location: str,
-                               effects: List[Dict]):
-        """根据动作类型推导 WorldState 位置变化 effects"""
-        if action_type not in _POSITION_ACTIONS or not param:
-            return
-
-        if action_type == "walk_to":
-            effects.append({"key": actor, "op": "move", "value": param})
-
-        elif action_type == "pick_up":
-            effects.append({"key": param, "op": "move", "value": actor})
-
-        elif action_type == "put_down":
-            loc = current_location
-            if loc:
-                effects.append({"key": param, "op": "move", "value": loc})
-
-        elif action_type == "give":
-            target = param
-            if target in self.valid_characters and target != actor:
-                # 物品转移给其他角色
-                for a in effects:
-                    if a["key"] not in self.valid_characters and a["value"] == actor:
-                        a["value"] = target
-                        break
-
-    @staticmethod
-    def _deduplicate_effects(effects: List[Dict]) -> List[Dict]:
-        """去重：同一 key 的 move effect 只保留最后一个"""
-        seen: dict[str, int] = {}
-        for i, e in enumerate(effects):
-            seen[e["key"]] = i
-        return [effects[i] for i in sorted(seen.values())]

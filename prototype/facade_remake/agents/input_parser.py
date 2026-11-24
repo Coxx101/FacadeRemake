@@ -192,13 +192,18 @@ class InputParser:
         )
         result = InputAnalysisResult(valid=True, gate2_opened=True, is_in_narrative_goal=is_in_goal)
 
-        if not is_in_goal:
-            conditions = self._collect_conditions_for_landmark(current_landmark)
+        # Authored player choices must work for on-goal replies too. Ordinary
+        # state checks never become writable merely because a player mentions them.
+        conditions = self._collect_conditions_for_landmark(current_landmark)
+        if is_in_goal:
+            conditions = [c for c in conditions if c.get("player_choice")]
+        if conditions and player_input and player_input.strip():
             gate2_result = self._llm_match_conditions(
                 player_input, conditions, current_landmark, conversation_history
             )
             result.matched_ids = gate2_result.get("matched_ids", [])
             result.world_state_effects = gate2_result.get("effects", [])
+        if not is_in_goal:
             return result
 
         # ── Gate 3 ──
@@ -251,10 +256,13 @@ class InputParser:
     def _collect_conditions_for_landmark(self, landmark) -> List[Dict]:
         """检索当前 Landmark 下所有可匹配条件。返回：[{"id","desc","effect"}, ...]"""
         collected = []
-        if not landmark or not self._storylet_manager:
+        if not landmark:
             return collected
 
-        for storylet in self._storylet_manager.get_storylets_by_landmark(landmark.id):
+        # Match by stage tag, as Storylet.phase_tags contains phase tags, not node IDs.
+        storylets = ([s for s in self._storylet_manager.storylets.values()
+                      if landmark.phase_tag in s.phase_tags] if self._storylet_manager else [])
+        for storylet in storylets:
             for cond in storylet.conditions:
                 cid = cond.get("id", "")
                 if cid:
@@ -262,6 +270,17 @@ class InputParser:
 
         for transition in landmark.transitions:
             for cond in transition.conditions:
+                if (cond.get("input_hint", "").strip()
+                        and cond.get("type") == "flag_check"
+                        and cond.get("op") == "=="
+                        and isinstance(cond.get("value"), bool)):
+                    collected.append({
+                        "id": f"choice:{transition.target_id}:{cond['key']}",
+                        "desc": cond["input_hint"],
+                        "effect": {"type": "set_flag", "key": cond["key"], "value": cond["value"]},
+                        "player_choice": True,
+                    })
+                    continue
                 cid = cond.get("id", "")
                 if cid:
                     collected.append({"id": cid, "desc": cond.get("desc", f"Landmark 转场: {cid}"), "effect": cond.get("effect", {})})
@@ -285,6 +304,8 @@ class InputParser:
 玩家最新输入：「{player_input}」
 
 请判断玩家输入触发了以下哪些条件？
+只根据玩家这一次明确表达的意思判断。角色的发言、过去的回答、沉默、否定和模糊表态不能当作同意。
+同一个状态的相反选项不能同时匹配；无法确定时返回空列表。
 
 条件列表：
 {chr(10).join(cond_lines)}
@@ -298,13 +319,20 @@ class InputParser:
             indices = result.get("matched", [])
             matched_ids, all_effects = [], []
 
-            for idx in indices:
-                if isinstance(idx, int) and 0 <= idx < len(conditions):
+            for idx in dict.fromkeys(indices):
+                if type(idx) is int and 0 <= idx < len(conditions):
                     c = conditions[idx]
                     matched_ids.append(c["id"])
                     if c.get("effect"):
                         all_effects.append(c["effect"])
 
+            choices = [c for c in conditions if c.get("player_choice") and c["id"] in matched_ids]
+            values = {}
+            for choice in choices:
+                effect = choice["effect"]
+                if effect["key"] in values and values[effect["key"]] != effect["value"]:
+                    return {"has_match": False, "matched_ids": [], "effects": []}
+                values[effect["key"]] = effect["value"]
             return {"has_match": len(matched_ids) > 0, "matched_ids": matched_ids, "effects": all_effects}
         except Exception as e:
             raise RuntimeError(f"[InputParser] Gate2 条件匹配 LLM 调用失败: {e}") from e

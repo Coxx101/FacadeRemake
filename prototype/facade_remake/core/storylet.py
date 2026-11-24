@@ -146,6 +146,7 @@ class StoryletManager:
         self.storylets: Dict[str, Storylet] = {}
         self.llm_client = llm_client
         self._completed_storylets: List[str] = []
+        self._completed_activations: set = set()
 
     # ── 注册与查询 ──────────────────────────────────────────────
 
@@ -190,6 +191,13 @@ class StoryletManager:
         Returns:
             NarrativeResult 或 None
         """
+        activation = (storylet.id, storylet.times_triggered)
+        if activation in self._completed_activations:
+            return None
+        # Register before notifying the orchestrator: a switch may ask to
+        # complete the outgoing scene again while effects are being applied.
+        self._completed_activations.add(activation)
+        self._completed_storylets.append(storylet.id)
         result = None
         if storylet.effects:
             result = state_manager.apply_effects_batch(
@@ -198,7 +206,6 @@ class StoryletManager:
                 hint=f"Storylet[{storylet.id}] 强制完成",
                 turn=turn
             )
-        self._completed_storylets.append(storylet.id)
         return result
 
     def mark_triggered(self, storylet_id: str, turn: int):

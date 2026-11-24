@@ -155,7 +155,7 @@ export default function LocationPanel() {
       </div>
 
       {/* ── 实体条 ── */}
-      <EntityStrip {...{ current, entitiesAt, chars }} />
+      <EntityStrip {...{ current, entitiesAt }} />
     </div>
   )
 }
@@ -239,10 +239,9 @@ function LegendItem({ color, bg, label }: { color: string; bg: string; label: st
 }
 
 // ── 实体条 ──
-function EntityStrip({ current, entitiesAt, chars }: {
+function EntityStrip({ current, entitiesAt }: {
   current: string
   entitiesAt: (id: string) => Array<{ id: string; name: string; type: 'character' | 'prop' }>
-  chars: Array<{ id: string; name: string }>
 }) {
   const here = entitiesAt(current)
   if (here.length === 0) return null

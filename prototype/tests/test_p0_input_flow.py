@@ -36,6 +36,9 @@ def engine_fixture():
     e.world_state = WorldState()
     e.state_manager = StateManager(e.world_state)
     e.location_manager = None
+    from facade_remake.engine.output_parser import OutputParser
+    from facade_remake.data.builtin_scenarios.dinner_party import DINNER_PARTY_SCENARIO
+    e.container = NS(output_parser=OutputParser(DINNER_PARTY_SCENARIO))
     e.logger = Mock()
     e.game_log_writer = Mock()
     e.game_log_writer.to_dict_list.return_value = []

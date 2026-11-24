@@ -1,0 +1,630 @@
+{
+  "characters": [
+    {
+      "id": "trip",
+      "name": "Trip",
+      "identity": "30岁，从事金融工作，Grace 的丈夫。和玩家是大学好友，邀请玩家来公寓做客。",
+      "personality": "热情好客，爱展示体面的生活；不安时会辩解、抢话，用讽刺掩饰自卑。",
+      "background": [],
+      "secret_knowledge": [
+        "我曾有过婚外情，Grace 不知道。我把它归咎于孤独，但也知道自己背叛了她。",
+        "我出身普通家庭，害怕被 Grace 的家人看不起。装修和物质成功让我觉得自己终于被认可。",
+        "我不理解 Grace 为什么那么在意画画；我真正害怕的是她不再需要我。"
+      ],
+      "ng_words": [
+        "语言模型",
+        "AI",
+        "助手"
+      ],
+      "monologues": []
+    },
+    {
+      "id": "grace",
+      "name": "Grace",
+      "identity": "30岁，有艺术天赋，来自富裕家庭。Trip 的妻子，和玩家是大学好友。",
+      "personality": "礼貌而敏感，珍惜自己的审美；不满时冷淡、尖锐，认真被倾听时才会放下防备。",
+      "background": [],
+      "secret_knowledge": [
+        "在 Trip 求婚前一晚，我和大学同学 Vince 发生了关系。Trip 不知道，我一直内疚。玩家不是 Vince。",
+        "我觉得自己放弃了绘画，把创作欲都花在公寓装修上。我想被当作有独立追求的人。",
+        "我怕说出真相后失去婚姻，也怕继续假装什么都没发生。"
+      ],
+      "ng_words": [
+        "语言模型",
+        "AI",
+        "助手"
+      ],
+      "monologues": []
+    }
+  ],
+  "shared_context": {
+    "marriage_secret": {},
+    "key_events": {}
+  },
+  "world_state_definition": {
+    "qualities": [
+      {
+        "key": "tension",
+        "label": "紧张度",
+        "initial": 0,
+        "min": 0,
+        "max": 5,
+        "description": "从平静到激烈争执"
+      }
+    ],
+    "flags": [
+      {
+        "key": "arrived",
+        "label": "已经见面",
+        "initial": false,
+        "description": "已经见面"
+      },
+      {
+        "key": "drinks_started",
+        "label": "寒暄结束",
+        "initial": false,
+        "description": "寒暄结束"
+      },
+      {
+        "key": "renovation_fight",
+        "label": "分歧说开",
+        "initial": false,
+        "description": "分歧说开"
+      },
+      {
+        "key": "trip_confessed",
+        "label": "Trip 已坦白",
+        "initial": false,
+        "description": "Trip 已坦白"
+      },
+      {
+        "key": "grace_exposed",
+        "label": "Grace 已坦白",
+        "initial": false,
+        "description": "Grace 已坦白"
+      },
+      {
+        "key": "honest_conversation",
+        "label": "双方听完彼此",
+        "initial": false,
+        "description": "双方听完彼此"
+      },
+      {
+        "key": "final_decision_made",
+        "label": "今晚的决定已做出",
+        "initial": false,
+        "description": "今晚的决定已做出"
+      },
+      {
+        "key": "player_mediated",
+        "label": "玩家愿意调停",
+        "initial": false,
+        "description": "玩家愿意调停"
+      }
+    ],
+    "relationships": []
+  },
+  "landmarks": [
+    {
+      "id": "lm_1_arrive",
+      "title": "01 做客",
+      "phase_tag": "act1",
+      "description": "先见面，再寒暄；寒暄结束后进入争执。",
+      "is_ending": false,
+      "ending_content": "",
+      "transitions": [
+        {
+          "target_id": "lm_2_cracks",
+          "label": "寒暄结束",
+          "conditions": [
+            {
+              "type": "flag_check",
+              "key": "drinks_started",
+              "op": "==",
+              "value": true
+            }
+          ]
+        }
+      ],
+      "narrative_constraints": {
+        "forbidden_reveals": [
+          "婚外情",
+          "Vince",
+          "vince",
+          "affair"
+        ]
+      },
+      "fallback_storylet": "sl_generic",
+      "position": {
+        "x": 50,
+        "y": 180
+      }
+    },
+    {
+      "id": "lm_2_cracks",
+      "title": "02 分歧",
+      "phase_tag": "act2",
+      "description": "围绕装修说出生活期待的差异，不提前揭露秘密。",
+      "is_ending": false,
+      "ending_content": "",
+      "transitions": [
+        {
+          "target_id": "lm_3_truth",
+          "label": "分歧说开",
+          "conditions": [
+            {
+              "type": "flag_check",
+              "key": "renovation_fight",
+              "op": "==",
+              "value": true
+            }
+          ]
+        }
+      ],
+      "narrative_constraints": {
+        "forbidden_reveals": [
+          "婚外情",
+          "Vince",
+          "vince",
+          "affair"
+        ]
+      },
+      "fallback_storylet": "sl_generic",
+      "position": {
+        "x": 330,
+        "y": 180
+      }
+    },
+    {
+      "id": "lm_3_truth",
+      "title": "03 坦白",
+      "phase_tag": "act3",
+      "description": "Trip 先坦白，Grace 再说出自己的秘密；两人都说完才进入下一阶段。",
+      "is_ending": false,
+      "ending_content": "",
+      "transitions": [
+        {
+          "target_id": "lm_4_resolve",
+          "label": "两人都已坦白",
+          "conditions": [
+            {
+              "type": "flag_check",
+              "key": "trip_confessed",
+              "op": "==",
+              "value": true
+            },
+            {
+              "type": "flag_check",
+              "key": "grace_exposed",
+              "op": "==",
+              "value": true
+            }
+          ]
+        }
+      ],
+      "narrative_constraints": {
+        "forbidden_reveals": []
+      },
+      "fallback_storylet": "sl_generic",
+      "position": {
+        "x": 610,
+        "y": 180
+      }
+    },
+    {
+      "id": "lm_4_resolve",
+      "title": "04 决定",
+      "phase_tag": "act4",
+      "description": "听完彼此，再询问玩家是否愿意帮助他们继续谈。沉默不算同意调停。",
+      "is_ending": false,
+      "ending_content": "",
+      "transitions": [
+        {
+          "target_id": "lm_5a_reconcile",
+          "label": "决定继续谈",
+          "conditions": [
+            {
+              "type": "flag_check",
+              "key": "final_decision_made",
+              "op": "==",
+              "value": true
+            },
+            {
+              "type": "flag_check",
+              "key": "player_mediated",
+              "op": "==",
+              "value": true,
+              "input_hint": "玩家明确愿意调停，愿意帮助 Trip 和 Grace 继续好好谈，或明确劝双方互相倾听。"
+            }
+          ]
+        },
+        {
+          "target_id": "lm_5b_breakup",
+          "label": "今晚到此为止",
+          "conditions": [
+            {
+              "type": "flag_check",
+              "key": "final_decision_made",
+              "op": "==",
+              "value": true
+            },
+            {
+              "type": "flag_check",
+              "key": "player_mediated",
+              "op": "==",
+              "value": false,
+              "input_hint": "玩家明确表示不愿调停、不想参与，或要求今晚的谈话到此为止。"
+            }
+          ]
+        }
+      ],
+      "narrative_constraints": {
+        "forbidden_reveals": []
+      },
+      "fallback_storylet": "sl_generic",
+      "position": {
+        "x": 890,
+        "y": 180
+      }
+    },
+    {
+      "id": "lm_5a_reconcile",
+      "title": "愿意再谈",
+      "phase_tag": "ending",
+      "description": "玩家愿意调停，两人同意尝试继续交流。",
+      "is_ending": true,
+      "ending_content": "Grace 放下杯子，终于看向 Trip。\n“我不指望一切马上变好。但我想把话说完。”\nTrip 点头，给她留出了说话的时间。这个夜晚没有修复婚姻，却给了他们一次认真交谈的机会。",
+      "transitions": [],
+      "narrative_constraints": {
+        "forbidden_reveals": []
+      },
+      "position": {
+        "x": 1170,
+        "y": 80
+      }
+    },
+    {
+      "id": "lm_5b_breakup",
+      "title": "不欢而散",
+      "phase_tag": "ending",
+      "description": "玩家没有介入，两人结束了今晚的谈话。",
+      "is_ending": true,
+      "ending_content": "“今天就到这里吧。”Grace 低声说。\nTrip 没有挽留。你走到门口，两个人仍留在各自的位置。\n秘密已经说出口，但他们还没准备好面对它。",
+      "transitions": [],
+      "narrative_constraints": {
+        "forbidden_reveals": []
+      },
+      "position": {
+        "x": 1170,
+        "y": 300
+      }
+    }
+  ],
+  "storylets": [
+    {
+      "id": "sl_welcome",
+      "title": "进门与问候",
+      "phase_tags": [
+        "act1"
+      ],
+      "narrative_goal": "Trip 和 Grace 与玩家打过招呼，确认老友来到家中。",
+      "conditions": [
+        {
+          "type": "flag_check",
+          "key": "arrived",
+          "op": "==",
+          "value": false
+        }
+      ],
+      "content": {
+        "director_note": "让两人分别欢迎玩家，给玩家回应空间。不要替玩家说话或移动。",
+        "tone": "热情中有一点拘谨",
+        "character_instructions": {
+          "trip": "欢迎老朋友，注意 Grace 的问候可能是对玩家说的。",
+          "grace": "向玩家问好，等玩家回应。"
+        }
+      },
+      "effects": [
+        {
+          "type": "set_flag",
+          "key": "arrived",
+          "value": true
+        }
+      ],
+      "max_turns": 6,
+      "repeatability": "never",
+      "sticky": false,
+      "salience": {
+        "base": 10,
+        "modifiers": []
+      },
+      "on_interrupt": "pause"
+    },
+    {
+      "id": "sl_drinks_chat",
+      "title": "客厅寒暄",
+      "phase_tags": [
+        "act1"
+      ],
+      "narrative_goal": "聊起公寓装修，让玩家听见两人不同的偏好。",
+      "conditions": [
+        {
+          "type": "flag_check",
+          "key": "arrived",
+          "op": "==",
+          "value": true
+        },
+        {
+          "type": "flag_check",
+          "key": "drinks_started",
+          "op": "==",
+          "value": false
+        }
+      ],
+      "content": {
+        "director_note": "从装修的话题自然引出分歧，暂不揭露婚姻秘密；道具动作以实际位置和持有情况为准。",
+        "tone": "表面轻松，话里有刺",
+        "character_instructions": {}
+      },
+      "effects": [
+        {
+          "type": "set_flag",
+          "key": "drinks_started",
+          "value": true
+        }
+      ],
+      "max_turns": 6,
+      "repeatability": "never",
+      "sticky": false,
+      "salience": {
+        "base": 10,
+        "modifiers": []
+      },
+      "on_interrupt": "pause"
+    },
+    {
+      "id": "sl_renovation_tension",
+      "title": "装修分歧",
+      "phase_tags": [
+        "act2"
+      ],
+      "narrative_goal": "Trip 说明对体面生活的追求，Grace 说明创作对自己的意义；两人意识到分歧不只在装修。",
+      "conditions": [
+        {
+          "type": "flag_check",
+          "key": "renovation_fight",
+          "op": "==",
+          "value": false
+        }
+      ],
+      "content": {
+        "director_note": "让双方各说出一项真实需要。可以争执，但不要预写玩家的立场。",
+        "tone": "克制的争执",
+        "character_instructions": {}
+      },
+      "effects": [
+        {
+          "type": "set_flag",
+          "key": "renovation_fight",
+          "value": true
+        },
+        {
+          "type": "set_quality",
+          "key": "tension",
+          "value": 2
+        }
+      ],
+      "max_turns": 6,
+      "repeatability": "never",
+      "sticky": false,
+      "salience": {
+        "base": 10,
+        "modifiers": []
+      },
+      "on_interrupt": "pause"
+    },
+    {
+      "id": "sl_trip_affair_detail",
+      "title": "Trip 的坦白",
+      "phase_tags": [
+        "act3"
+      ],
+      "narrative_goal": "Trip 明确承认自己有过婚外情，Grace 和玩家听到这件事。",
+      "conditions": [
+        {
+          "type": "flag_check",
+          "key": "trip_confessed",
+          "op": "==",
+          "value": false
+        }
+      ],
+      "content": {
+        "director_note": "给 Trip 时间从辩解走向承担责任。Grace 此时还没有公开自己的秘密。",
+        "tone": "迟疑、难堪",
+        "character_instructions": {
+          "trip": "这次不再用装修岔开话题，承认自己曾经背叛婚姻。",
+          "grace": "只对实际听到的内容作反应，不要预知 Trip 下一句话。"
+        }
+      },
+      "effects": [
+        {
+          "type": "set_flag",
+          "key": "trip_confessed",
+          "value": true
+        },
+        {
+          "type": "set_quality",
+          "key": "tension",
+          "value": 3
+        }
+      ],
+      "max_turns": 6,
+      "repeatability": "never",
+      "sticky": false,
+      "salience": {
+        "base": 10,
+        "modifiers": []
+      },
+      "on_interrupt": "pause"
+    },
+    {
+      "id": "sl_grace_vince_detail",
+      "title": "Grace 的坦白",
+      "phase_tags": [
+        "act3"
+      ],
+      "narrative_goal": "Grace 明确说出求婚前一晚与 Vince 的往事；Trip 和玩家听到她的坦白。",
+      "conditions": [
+        {
+          "type": "flag_check",
+          "key": "trip_confessed",
+          "op": "==",
+          "value": true
+        },
+        {
+          "type": "flag_check",
+          "key": "grace_exposed",
+          "op": "==",
+          "value": false
+        }
+      ],
+      "content": {
+        "director_note": "让 Grace 说出自己的事实与愧疚。Vince 是不在场的大学同学，玩家不是 Vince。",
+        "tone": "压抑的愧疚",
+        "character_instructions": {
+          "grace": "在听到 Trip 的坦白后，说出自己藏着的往事。",
+          "trip": "听完 Grace 的解释，不要把玩家认作 Vince。"
+        }
+      },
+      "effects": [
+        {
+          "type": "set_flag",
+          "key": "grace_exposed",
+          "value": true
+        },
+        {
+          "type": "set_quality",
+          "key": "tension",
+          "value": 4
+        }
+      ],
+      "max_turns": 6,
+      "repeatability": "never",
+      "sticky": false,
+      "salience": {
+        "base": 10,
+        "modifiers": []
+      },
+      "on_interrupt": "pause"
+    },
+    {
+      "id": "sl_honest_moment",
+      "title": "听完彼此",
+      "phase_tags": [
+        "act4"
+      ],
+      "narrative_goal": "两人各表达一次伤害或需要，并让对方把话说完；不要求原谅。",
+      "conditions": [
+        {
+          "type": "flag_check",
+          "key": "honest_conversation",
+          "op": "==",
+          "value": false
+        }
+      ],
+      "content": {
+        "director_note": "坦诚交谈只代表愿意听，不代表已经和解。保留最后决定的空间。",
+        "tone": "疲惫但认真",
+        "character_instructions": {}
+      },
+      "effects": [
+        {
+          "type": "set_flag",
+          "key": "honest_conversation",
+          "value": true
+        },
+        {
+          "type": "decrement_quality",
+          "key": "tension",
+          "amount": 1
+        }
+      ],
+      "max_turns": 6,
+      "repeatability": "never",
+      "sticky": false,
+      "salience": {
+        "base": 10,
+        "modifiers": []
+      },
+      "on_interrupt": "pause"
+    },
+    {
+      "id": "sl_final_decision",
+      "title": "今晚的决定",
+      "phase_tags": [
+        "act4"
+      ],
+      "narrative_goal": "向玩家明确询问是否愿意帮助两人继续谈，并回应玩家的选择。",
+      "conditions": [
+        {
+          "type": "flag_check",
+          "key": "honest_conversation",
+          "op": "==",
+          "value": true
+        },
+        {
+          "type": "flag_check",
+          "key": "final_decision_made",
+          "op": "==",
+          "value": false
+        }
+      ],
+      "content": {
+        "director_note": "玩家明确愿意调停时才将 player_mediated 设为 true；拒绝或沉默保持 false。不要替玩家做选择。超时代表今晚结束，不能当作和解。",
+        "tone": "安静地等待选择",
+        "character_instructions": {}
+      },
+      "effects": [
+        {
+          "type": "set_flag",
+          "key": "final_decision_made",
+          "value": true
+        }
+      ],
+      "max_turns": 6,
+      "repeatability": "never",
+      "sticky": false,
+      "salience": {
+        "base": 10,
+        "modifiers": []
+      },
+      "on_interrupt": "pause"
+    },
+    {
+      "id": "sl_generic",
+      "title": "自由回应",
+      "phase_tags": [
+        "act1",
+        "act2",
+        "act3",
+        "act4"
+      ],
+      "narrative_goal": "回应玩家当下的话题，不凭空推进剧情。",
+      "conditions": [],
+      "content": {
+        "director_note": "遵守当前阶段的边界，不重复已经完成的揭露。",
+        "tone": "随当前情绪自然回应",
+        "character_instructions": {}
+      },
+      "effects": [],
+      "max_turns": 4,
+      "repeatability": "unlimited",
+      "sticky": false,
+      "salience": {
+        "base": 0,
+        "modifiers": []
+      },
+      "on_interrupt": "pause"
+    }
+  ]
+}

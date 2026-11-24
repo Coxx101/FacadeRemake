@@ -117,15 +117,5 @@ const LandmarkNode = memo(({ data, selected }: NodeProps) => {
   )
 })
 
-function StatBadge({ icon, value, total, label, color }: { icon: React.ReactNode; value: number; total?: number; label: string; color: string }) {
-  return (
-    <div className="bevel-out" style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 6px', fontSize: '11px' }}>
-      {icon}
-      <span style={{ color, fontWeight: 600 }}>{value}{total !== undefined ? `/${total}` : ''}</span>
-      <span style={{ color: '#808080', fontSize: '10px' }}>{label}</span>
-    </div>
-  )
-}
-
 LandmarkNode.displayName = 'LandmarkNode'
 export default LandmarkNode

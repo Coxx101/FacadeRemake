@@ -113,7 +113,7 @@ export default function LeftPanel() {
     key: q.key, label: q.label, min: q.min ?? 0, max: q.max ?? 10,
   })) ?? []
   const flags: FlagDef[] = worldStateDefinition?.flags?.map(f => ({
-    key: f.key, label: f.label, type: f.type as FlagDef['type'],
+    key: f.key, label: f.label, type: typeof f.initial === 'boolean' ? 'boolean' : typeof f.initial === 'number' ? 'number' : 'string',
   })) ?? []
   const relationships: RelationshipDef[] = worldStateDefinition?.relationships?.map(r => ({
     key: r.key, label: r.label, min: r.min ?? 0, max: r.max ?? 10,

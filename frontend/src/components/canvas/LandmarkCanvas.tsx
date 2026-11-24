@@ -55,10 +55,8 @@ function landmarksToEdges(landmarks: Landmark[]): Edge[] {
 
 export default function LandmarkCanvas() {
   const landmarks = useStore((s) => s.landmarks)
-  const selectLandmark = useStore((s) => s.selectLandmark)
   const selectLandmarks = useStore((s) => s.selectLandmarks)
   const selectedLandmarkId = useStore((s) => s.selectedLandmarkId)
-  const selectedLandmarkIds = useStore((s) => s.selectedLandmarkIds)
   const setRightPanel = useStore((s) => s.setRightPanel)
   const rightPanel = useStore((s) => s.rightPanel)
   const updateLandmarksPositions = useStore((s) => s.updateLandmarksPositions)
@@ -130,7 +128,7 @@ export default function LandmarkCanvas() {
 
   // 双击节点：选中并回到蓝图（inspector）
   const onNodeDoubleClick = useCallback(() => {
-    selectLandmarks([useStore.getState().selectedLandmarkId].filter(Boolean))
+    selectLandmarks([useStore.getState().selectedLandmarkId].filter((id): id is string => id !== null))
     if (rightPanel !== 'inspector') setRightPanel('inspector')
   }, [selectLandmarks, rightPanel, setRightPanel])
 
@@ -251,7 +249,7 @@ export default function LandmarkCanvas() {
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const el = reactFlowWrapper.current?.querySelector('.react-flow__pane')
+    const el = reactFlowWrapper.current?.querySelector<HTMLDivElement>('.react-flow__pane')
     if (!el) return
 
     const onDown = (e: PointerEvent) => {

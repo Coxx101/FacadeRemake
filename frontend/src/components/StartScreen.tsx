@@ -194,6 +194,12 @@ export default function StartScreen({ onEnterProject }: StartScreenProps) {
             onClick={() => setShowNewDialog(true)}
           />
           <ActionButton
+            icon={<FileText size={16} />}
+            label="使用新版晚餐派对"
+            color="var(--accent-blue)"
+            onClick={() => handleEnterDesign(useProjectStore.getState().createTemplateProject().id)}
+          />
+          <ActionButton
             icon={<FolderOpen size={16} />}
             label="导入 JSON"
             color="var(--accent-gold)"

@@ -79,6 +79,20 @@ class WorldState:
         key = effect.get("key")
         op = effect.get("op")
         value = effect.get("value")
+        # Design exports named effects; legacy scenarios and movement still use
+        # op/value. Keep the named target type so numeric flags remain flags.
+        effect_type = effect.get("type")
+        if effect_type == "set_flag":
+            self.set_flag(key, value)
+            return
+        if effect_type == "set_quality":
+            self.set_quality(key, float(value))
+            return
+        if effect_type in ("increment_quality", "decrement_quality"):
+            amount = float(effect.get("amount", 1))
+            sign = 1 if effect_type == "increment_quality" else -1
+            self.set_quality(key, self.get_quality(key, 0) + sign * amount)
+            return
         
         if op == "=":
             if isinstance(value, bool):
