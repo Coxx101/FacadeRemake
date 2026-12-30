@@ -272,7 +272,7 @@ class GameEngine:
                     break
                 else:
                     speaker = beat.get("speaker", "trip")
-                    self._execute_storylet(
+                    await self._execute_storylet(
                         beat_intent=beat.get("intent", ""),
                         speaker=speaker,
                         addressee=beat.get("addressee", ""),
@@ -429,7 +429,7 @@ class GameEngine:
 
     # ── Beat 自动化 ──────────────────────────────────────────────────
 
-    def handle_auto_beat(self, token=None):
+    async def handle_auto_beat(self, token=None):
         with self._plan_lock:
             if self.game_ended or (token is not None and token != (self._plan_revision, self.beat_index)):
                 return
@@ -445,7 +445,7 @@ class GameEngine:
                 return
             player_input = self._latest_player_input
 
-        char_count = self._execute_storylet(
+        char_count = await self._execute_storylet(
             beat_intent=beat.get("intent", ""), speaker=beat.get("speaker", "trip"),
             addressee=beat.get("addressee", ""), player_input=player_input, revision=revision)
         with self._plan_lock:
@@ -457,19 +457,19 @@ class GameEngine:
             if self.beat_index >= len(self.current_beat_plan):
                 self._request_beat_plan()
 
-    def _execute_storylet(self, player_input: str = "", beat_intent: str = "",
+    async def _execute_storylet(self, player_input: str = "", beat_intent: str = "",
                           speaker: str = "", addressee: str = "", revision=None):
         if not self.current_storylet:
             return
         if not speaker or speaker not in ("trip", "grace"):
             return
 
-        return self._generate_character_response(
+        return await self._generate_character_response(
             speaker, player_input, self.current_storylet.content,
             beat_intent=beat_intent, addressee=addressee, revision=revision,
         )
 
-    def _generate_character_response(self, character: str, player_input: str,
+    async def _generate_character_response(self, character: str, player_input: str,
                                       content: Dict, beat_intent: str = "",
                                       addressee: str = "", revision=None):
         effective_content = dict(content)
@@ -508,7 +508,7 @@ class GameEngine:
             perception_source["entity_positions"] = self.location_manager.get_all_entity_locations()
             perception_source["entity_positions"]["player"] = self.location_manager.get_player_location()
 
-        result = agent.generate_response(
+        result = await agent.generate_response(
             player_input, {"tone": tone}, perception_source,
             self.state_manager.get_conversation_history(),
             director_instruction=director_instruction,

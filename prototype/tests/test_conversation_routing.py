@@ -1,16 +1,15 @@
 """Regression for Grace greeting the player and Trip answering as the visitor."""
-import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 from test_p0_input_flow import engine_fixture
-from facade_remake.agents.character_agent import CharacterAgent
+from facade_remake.agents.character_agent import CharacterAgent, CharacterOutput
 from facade_remake.agents.director import DirectorAgent
 from facade_remake.core.state_manager import StateManager
 
 GREETING = '哟，稀客啊。好久不见，我还以为你把我们这地址弄丢了呢。'
 
 
-class ConversationRoutingTests(unittest.TestCase):
+class ConversationRoutingTests(unittest.IsolatedAsyncioTestCase):
     def test_history_preserves_recipient_and_reset_clears_metadata(self):
         state = StateManager()
         state.append_dialogue_turn('grace', 'player', GREETING, 'look_at[player]')
@@ -27,15 +26,15 @@ class ConversationRoutingTests(unittest.TestCase):
         state.append_conversation_history('grace: hello')
         self.assertEqual(state.get_conversation_turns()[0]['addressee'], 'unknown')
 
-    def test_character_prompt_distinguishes_past_and_current_addressee(self):
+    async def test_character_prompt_distinguishes_past_and_current_addressee(self):
         llm = Mock()
-        llm.chat_completion.return_value = json.dumps({'thought': '', 'dialogue': '看看这吧台。', 'action': ''})
+        llm.structured_completion = AsyncMock(return_value=CharacterOutput(thought='', dialogue='看看这吧台。', action=''))
         for target in ['player', 'trip', 'all', 'unknown']:
             with self.subTest(target=target):
                 agent = CharacterAgent(llm, 'trip')
-                agent.generate_response('', {}, {}, beat_intent='Trip 展示装修', addressee='player',
+                await agent.generate_response('', {}, {}, beat_intent='Trip 展示装修', addressee='player',
                     conversation_turns=[{'speaker': 'grace', 'addressee': target, 'dialogue': GREETING}])
-                prompt = llm.chat_completion.call_args.args[0][0]['content']
+                prompt = llm.structured_completion.call_args.args[0]
                 self.assertIn(f'"addressee": "{target}"', prompt)
                 self.assertIn('【当前说话对象】player', prompt)
                 self.assertIn('你只扮演 trip', prompt)
@@ -56,12 +55,12 @@ class EngineRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def test_executed_grace_beat_keeps_target_for_trip(self):
         engine, loop, grace = engine_fixture()
         grace.generate_response.return_value = dict(dialogue=GREETING, actions='look_at[player]', thought='private')
-        engine._generate_character_response('grace', '', {}, addressee='player')
+        await engine._generate_character_response('grace', '', {}, addressee='player')
         trip_llm = Mock()
-        trip_llm.chat_completion.return_value = json.dumps(dict(dialogue='看看这吧台。', thought='', action=''))
+        trip_llm.structured_completion = AsyncMock(return_value=CharacterOutput(thought='', dialogue='看看这吧台。', action=''))
         engine.register_character_agent('trip', CharacterAgent(trip_llm, 'trip'))
-        engine._generate_character_response('trip', '', {}, beat_intent='Trip 展示装修', addressee='player')
-        prompt = trip_llm.chat_completion.call_args.args[0][0]['content']
+        await engine._generate_character_response('trip', '', {}, beat_intent='Trip 展示装修', addressee='player')
+        prompt = trip_llm.structured_completion.call_args.args[0]
         self.assertIn('"speaker": "grace", "addressee": "player"', prompt)
         self.assertIn(GREETING, prompt)
         self.assertNotIn('private', prompt)

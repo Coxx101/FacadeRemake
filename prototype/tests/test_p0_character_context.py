@@ -1,19 +1,26 @@
 """P0-2: inspect the actual prompt received by a recording LLM."""
-import json
+from itertools import repeat
 import unittest
 from copy import deepcopy
 from types import SimpleNamespace as NS
-from unittest.mock import Mock
+from unittest.mock import patch
+from test_character_output import FakeModel, response
+from facade_remake.agents.llm_client import LLMClient
 from test_p0_input_flow import engine_fixture
 from facade_remake.agents.character_agent import CharacterAgent
 from facade_remake.core.di_container import DIContainer
 from facade_remake.core.location_manager import LocationManager
 
 
-class CharacterContextTests(unittest.TestCase):
+class CharacterContextTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.llm = Mock()
-        self.llm.chat_completion.return_value = json.dumps(dict(thought='thinking', dialogue='hello', action='say[]'))
+        self.fake = FakeModel()
+        self.fake.replies = repeat(response('hello', 'say[]'))
+        client_patch = patch('openai.AsyncOpenAI', side_effect=self.fake.client)
+        client_patch.start()
+        self.addCleanup(client_patch.stop)
+        with patch('openai.OpenAI'):
+            self.llm = LLMClient(api_key='fake', provider='openai')
         self.definition = {
             'qualities': [{'key': 'anxiety', 'visible_to': ['grace']}],
             'flags': [{'key': 'public_event', 'visible_to': ['*']}],
@@ -25,63 +32,66 @@ class CharacterContextTests(unittest.TestCase):
                           relationships=dict(grace_player=7, trip_player=99),
                           entity_positions=dict(grace='living', player='living', trip='kitchen'))
 
-    def generate(self, **kwargs):
-        result = self.agent.generate_response('question', {'narrative_goal': 'GLOBAL_SECRET'}, self.world, **kwargs)
-        return result, self.llm.chat_completion.call_args.args[0][0]['content']
+    def last_prompt(self):
+        return next(m['content'] for m in self.fake.requests[-1]['messages'] if m['role'] == 'user')
 
-    def test_dynamic_state_director_and_history_reach_llm(self):
-        _, prompt = self.generate(director_instruction='保持克制', conversation_history=['玩家: hello'], forbidden_topics=['Vince'])
+    async def generate(self, **kwargs):
+        result = await self.agent.generate_response('question', {'narrative_goal': 'GLOBAL_SECRET'}, self.world, **kwargs)
+        return result, self.last_prompt()
+
+    async def test_dynamic_state_director_and_history_reach_llm(self):
+        _, prompt = await self.generate(director_instruction='保持克制', conversation_history=['玩家: hello'], forbidden_topics=['Vince'])
         for text in ['"tension": 2', '"grace_comfort": 3', '"grace_player": 7', '"anxiety": 4', '保持克制', '玩家: hello', 'Vince', 'OWN_SECRET']:
             self.assertIn(text, prompt)
         for text in ['trip_comfort', 'OTHER_SECRET', 'trip_private', 'trip_player', 'GLOBAL_SECRET', '"trip": "kitchen"']:
             self.assertNotIn(text, prompt)
 
-    def test_next_response_uses_updated_values_without_mutating_world(self):
+    async def test_next_response_uses_updated_values_without_mutating_world(self):
         before = deepcopy(self.world)
-        self.generate()
+        await self.generate()
         self.assertEqual(before, self.world)
         self.world['qualities']['tension'] = 5
         self.world['relationships']['grace_player'] = -2
-        _, prompt = self.generate()
+        _, prompt = await self.generate()
         self.assertIn('"tension": 5', prompt)
         self.assertIn('"grace_player": -2', prompt)
         self.assertNotIn('"grace_player": 7', prompt)
 
-    def test_visibility_explicit_deny_and_unknown_location(self):
+    async def test_visibility_explicit_deny_and_unknown_location(self):
         self.agent._state_definition['qualities'].append({'key': 'tension', 'visible_to': []})
         self.world['entity_positions'].pop('grace')
-        _, prompt = self.generate()
+        _, prompt = await self.generate()
         self.assertNotIn('"tension"', prompt)
         self.assertIn('"entity_positions": {}', prompt)
 
-    def test_private_state_differs_between_roles(self):
+    async def test_private_state_differs_between_roles(self):
         other = CharacterAgent(self.llm, 'trip', {'secret_knowledge': ['TRIP_ONLY']}, state_definition=self.definition)
-        other.generate_response('', {}, self.world)
-        prompt = self.llm.chat_completion.call_args.args[0][0]['content']
+        await other.generate_response('', {}, self.world)
+        prompt = self.last_prompt()
         self.assertIn('TRIP_ONLY', prompt)
         self.assertIn('"trip_comfort": 9', prompt)
         self.assertNotIn('OWN_SECRET', prompt)
         self.assertNotIn('grace_player', prompt)
         self.assertNotIn('"anxiety"', prompt)
 
-    def test_forbidden_literal_retried_then_suppressed(self):
-        self.llm.chat_completion.return_value = json.dumps(dict(thought='', dialogue='VINCE did it', action=''))
-        result, _ = self.generate(forbidden_topics=['vince'])
-        self.assertEqual(self.llm.chat_completion.call_count, 4)
-        self.assertEqual(result['dialogue'], '')
-        self.assertEqual(result['actions'], 'pause[]')
+    async def test_forbidden_literal_retried_then_suppressed(self):
+        self.fake.replies = repeat(response('VINCE did it'))
+        result, _ = await self.generate(forbidden_topics=['vince'])
+        self.assertEqual(len(self.fake.requests), 2)
+        self.assertEqual(result['dialogue'], '……')
+        self.assertEqual(result['actions'], '')
 
-    def test_forbidden_topics_are_not_regex_and_do_not_persist(self):
-        self.llm.chat_completion.return_value = json.dumps(dict(dialogue='a.b', thought='', action=''))
-        result, _ = self.generate(forbidden_topics=['a.b'])
-        self.assertEqual(result['dialogue'], '')
-        result, prompt = self.generate()
+    async def test_forbidden_topics_are_not_regex_and_do_not_persist(self):
+        self.fake.replies = repeat(response('a.b'))
+        result, _ = await self.generate(forbidden_topics=['a.b'])
+        self.assertEqual(result['dialogue'], '……')
+        result, prompt = await self.generate()
         self.assertEqual(result['dialogue'], 'a.b')
         self.assertNotIn('当前阶段禁止公开的话题', prompt)
 
-    def test_safe_retry_keeps_full_context(self):
-        self.llm.chat_completion.side_effect = [json.dumps(dict(dialogue='secret', action='', thought='')), json.dumps(dict(dialogue='hello', action='', thought=''))]
-        result, prompt = self.generate(director_instruction='克制', forbidden_topics=['secret'])
+    async def test_safe_retry_keeps_full_context(self):
+        self.fake.replies = iter([response('secret'), response('hello')])
+        result, prompt = await self.generate(director_instruction='克制', forbidden_topics=['secret'])
         self.assertEqual(result['dialogue'], 'hello')
         self.assertIn('克制', prompt)
         self.assertIn('"tension": 2', prompt)
@@ -115,7 +125,7 @@ class EngineContextTests(unittest.IsolatedAsyncioTestCase):
         engine.location_manager = locations
         engine.world_state.set_entity_position('grace', 'old')
         engine.landmark_manager.get_current.return_value = NS(get_forbidden_reveals=lambda: ['vince'])
-        engine.handle_auto_beat()
+        await engine.handle_auto_beat()
         args, kwargs = agent.generate_response.call_args
         self.assertEqual(args[2]['entity_positions']['grace'], 'kitchen')
         self.assertEqual(kwargs['forbidden_topics'], ['vince'])

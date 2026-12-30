@@ -50,7 +50,7 @@ def engine_fixture():
     e.landmark_manager.get_current.return_value = None
     e.storylet_manager = Mock()
     e.storylet_manager.check_timeout.return_value = False
-    agent = Mock()
+    agent = Mock(generate_response=AsyncMock())
     agent.generate_response.return_value = dict(dialogue='reply', thought='', actions='')
     e._character_agents = {'grace': agent}
     loop = GameEventLoop(e, console_input=False)
@@ -90,7 +90,7 @@ class InputFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.e.current_storylet, old)
         self.assertEqual(self.e.current_beat_plan[0]['intent'], 'reply')
         self.assertIn('玩家: Why did you hide it?', self.e.director.generate_beat_plan.call_args.args[2])
-        await asyncio.to_thread(self.e.handle_auto_beat)
+        await self.e.handle_auto_beat()
         self.assertEqual(self.agent.generate_response.call_args.args[0], 'Why did you hide it?')
         self.assertEqual(len(self.events), 1)
 
@@ -133,10 +133,10 @@ class InputFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.e.current_beat_plan[0]['intent'], 'fresh')
 
     async def test_interrupt_inflight_character_discards_output_and_duplicate_event(self):
-        started, release = threading.Event(), threading.Event()
-        def response(*args, **kwargs):
+        started, release = asyncio.Event(), asyncio.Event()
+        async def response(*args, **kwargs):
             started.set()
-            release.wait(3)
+            await asyncio.wait_for(release.wait(), 3)
             return dict(dialogue='obsolete line', thought='', actions='')
         self.agent.generate_response.side_effect = response
         token = (self.e._plan_revision, 0)

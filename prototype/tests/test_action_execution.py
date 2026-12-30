@@ -1,6 +1,5 @@
 """P0-3 parser/executor/engine tests, no live LLM."""
 import asyncio
-import threading
 import unittest
 from copy import deepcopy
 from types import SimpleNamespace as NS
@@ -107,12 +106,12 @@ class EngineActionsTests(unittest.IsolatedAsyncioTestCase):
     async def test_success_commits_before_event_and_next_context(self):
         seen=[]
         self.loop.on('state_change')(lambda _: seen.append(self.e.world_state.get_entity_position('grace')))
-        self.e.handle_auto_beat((0,0))
+        await self.e.handle_auto_beat((0,0))
         self.assertEqual(seen,['kitchen'])
         self.assertEqual(self.e.location_manager.get_entity_location('grace'),'kitchen')
         self.assertIn('walk_to[kitchen]',self.e.state_manager.get_conversation_history()[-1])
         self.agent.generate_response.return_value=dict(dialogue='到了。',actions='',thought='')
-        self.e._generate_character_response('grace','',{})
+        await self.e._generate_character_response('grace','',{})
         self.assertEqual(self.agent.generate_response.call_args.args[2]['entity_positions']['grace'],'kitchen')
         self.loop.stop()
 
@@ -120,20 +119,20 @@ class EngineActionsTests(unittest.IsolatedAsyncioTestCase):
         self.agent.generate_response.return_value=dict(dialogue='我试试。',actions='walk_to[outside]',thought='')
         events=[]
         self.loop.on('pipeline_event')(events.append)
-        self.e.handle_auto_beat((0,0))
+        await self.e.handle_auto_beat((0,0))
         self.assertEqual(self.e.world_state.get_entity_position('grace'),'living')
         self.assertEqual(self.e.state_manager.get_conversation_turns()[-1]['actions'],'')
         self.assertEqual(events[-1]['result'],'rejected')
         self.loop.stop()
 
     async def test_interrupted_generation_does_not_execute_actions(self):
-        started,release=threading.Event(),threading.Event()
-        def respond(*args,**kwargs):
+        started,release=asyncio.Event(),asyncio.Event()
+        async def respond(*args,**kwargs):
             started.set()
-            release.wait(3)
+            await asyncio.wait_for(release.wait(), 3)
             return dict(dialogue='走了',actions='walk_to[kitchen]',thought='')
         self.agent.generate_response.side_effect=respond
-        task=asyncio.create_task(asyncio.to_thread(self.e.handle_auto_beat,(0,0)))
+        task=asyncio.create_task(self.e.handle_auto_beat((0,0)))
         await until(started.is_set)
         self.e.invalidate_plan()
         release.set()
@@ -144,8 +143,8 @@ class EngineActionsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_duplicate_token_does_not_repeat_pickup(self):
         self.agent.generate_response.return_value=dict(dialogue='拿到了',actions='walk_to[kitchen]pick_up[cup]',thought='')
-        self.e.handle_auto_beat((0,0))
-        self.e.handle_auto_beat((0,0))
+        await self.e.handle_auto_beat((0,0))
+        await self.e.handle_auto_beat((0,0))
         self.agent.generate_response.assert_called_once()
         self.assertEqual(self.e.world_state.get_entity_position('cup'),'grace')
         self.loop.stop()
@@ -155,7 +154,7 @@ class EngineActionsTests(unittest.IsolatedAsyncioTestCase):
         ws=Mock(); ws.send_json=AsyncMock()
         session=GameSession(ws); session.engine=self.e
         session._init_event_loop()
-        self.e.handle_auto_beat((0,0))
+        await self.e.handle_auto_beat((0,0))
         await until(lambda: ws.send_json.await_count >= 3)
         messages=[c.args[0] for c in ws.send_json.call_args_list]
         locations=[m for m in messages if m['type']=='location_info']

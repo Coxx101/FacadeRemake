@@ -245,7 +245,7 @@ class GameEventLoop:
                 elif event["type"] == "player_silence":
                     await self._loop.run_in_executor(None, self.engine.handle_player_silence, event["revision"])
                 elif event["type"] == "auto_beat":
-                    await self._loop.run_in_executor(None, self.engine.handle_auto_beat, event["token"])
+                    await self.engine.handle_auto_beat(event["token"])
                 elif event["type"] == "move_location":
                     await self._loop.run_in_executor(None, event["callback"], event["location_id"], event["revision"])
             except Exception as e:
