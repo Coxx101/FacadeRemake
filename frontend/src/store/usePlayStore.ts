@@ -182,6 +182,8 @@ type WsIncomingMessage = { type: 'undo_depth'; depth: number }
 export type PlayStyle = 'standard' | 'live-zh' | 'live-en'
 export interface PlayState {
   style: PlayStyle
+  draft: string
+  setDraft: (text: string) => void
   voiced: boolean
   spokenId?: string
   messages: ChatMessage[]
@@ -483,6 +485,8 @@ export const usePlayStore = create<PlayState>()(
   immer((set, get) => ({
     style: 'standard',
     voiced: false,
+    draft: '',
+    setDraft: (text) => set(s => { s.draft = text }),
     messages: [],
     worldState: { qualities: {}, flags: {}, relationships: {} },
     currentLandmarkId: '',
@@ -782,6 +786,7 @@ export const usePlayStore = create<PlayState>()(
         s.currentStorylet = null
         s.currentStoryletId = null
         s.turn = 0
+        s.draft = ''
         s.undoDepth = 0
         s.restoring = false
         s.playerLocation = ''

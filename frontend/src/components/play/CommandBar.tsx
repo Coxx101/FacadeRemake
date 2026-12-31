@@ -2,12 +2,13 @@
  * CommandBar — 底部输入栏（白底风格）
  * Enter 发送，支持发送 / 回退 / 重置
  */
-import { useRef, useCallback, useState, useEffect } from 'react'
+import { useRef, useCallback, useEffect } from 'react'
 import { Send, Undo2, RotateCcw } from 'lucide-react'
 import { usePlayStore } from '../../store/usePlayStore'
 
 export default function CommandBar() {
-  const [text, setText] = useState('')
+  const text = usePlayStore(s => s.draft)
+  const setText = usePlayStore(s => s.setDraft)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const isLoading = usePlayStore((s) => s.isLoading)
@@ -25,7 +26,7 @@ export default function CommandBar() {
   // 响应结束后自动聚焦
   const prevLoading = useRef(isLoading)
   useEffect(() => {
-    if (prevLoading.current && !isLoading) inputRef.current?.focus()
+    if (prevLoading.current && !isLoading && !document.activeElement?.closest('.apartment')) inputRef.current?.focus()
     prevLoading.current = isLoading
   }, [isLoading])
 
@@ -34,7 +35,7 @@ export default function CommandBar() {
     sendMessage(text.trim())
     setText('')
     inputRef.current?.focus()
-  }, [text, canSend, sendMessage])
+  }, [text, canSend, sendMessage, setText])
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); handleSend() }
@@ -43,7 +44,6 @@ export default function CommandBar() {
   const handleReset = useCallback(() => {
     if (!confirm('重置游戏？对话历史和世界状态将回到初始。')) return
     resetGame(undefined as any, '')
-    setText('')
     inputRef.current?.focus()
   }, [resetGame])
 
@@ -89,6 +89,7 @@ export default function CommandBar() {
       {/* 输入框 — 90s bevel-in */}
       <input
         ref={inputRef}
+        data-play-input
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}

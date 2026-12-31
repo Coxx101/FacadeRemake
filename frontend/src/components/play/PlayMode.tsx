@@ -64,6 +64,7 @@ export default function PlayMode() {
     usePlayStore.setState({
       messages: [],
       style: 'standard',
+      draft: '',
       gameLogEntries: [], debugLogs: [], pipelineEvents: [],
       worldState: { qualities: {}, flags: {}, relationships: {} },
       currentLandmarkId: '',
@@ -128,7 +129,7 @@ export default function PlayMode() {
   }, [backendReady]) // 主要依赖 backendReady 的变化
 
   // 连接失败时显示提示
-  if (connectionFailed) {
+  if (connectionFailed && !connected) {
     return (
       <div style={{
         flex: 1,

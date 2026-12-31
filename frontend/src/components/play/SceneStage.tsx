@@ -4,6 +4,8 @@
  * 立绘从 characters 的 portrait_url 读取
  */
 import { useEffect, useState } from 'react'
+import ApartmentView from './apartment/ApartmentView'
+import { rooms } from './apartment/layout'
 import LinePortrait from './LinePortrait'
 import { moods, type Mood, type Role } from './moods'
 import { usePlayStore } from '../../store/usePlayStore'
@@ -44,6 +46,16 @@ export default function SceneStage() {
   const tripProfile = designCharacters.find(c => c.id === 'trip')
   const graceProfile = designCharacters.find(c => c.id === 'grace')
 
+  const compatible = designLocations.length === 4 && Object.keys(rooms).every(id =>
+    designLocations.some(l => l.id === id)) && !!tripProfile && !!graceProfile
+  const [spatial, setSpatial] = useState(() => !designLocations.some(l=>l.background_url) &&
+    !designCharacters.some(c=>c.portrait_url) && localStorage.getItem('facade.view') !== '2d')
+  function switchView(enabled:boolean) {
+    localStorage.setItem('facade.view',enabled?'3d':'2d')
+    setSpatial(enabled)
+  }
+  const title = ['THE STAGE',currentLandmark?.title,currentLoc?.label].filter(Boolean).join(' / ')
+
   return (
     <div style={{
       flex: 2.2,
@@ -55,6 +67,8 @@ export default function SceneStage() {
       borderColor: '#808080 #ffffff #ffffff #808080',
       minHeight: 0,
     }}>
+      {compatible && spatial && playerLocation ? <ApartmentView title={title} close={()=>switchView(false)}
+        cue={{ speaking, trip:expression('trip'), grace:expression('grace') }} /> : <>
       {/* ── 背景图 ── */}
       {bgUrl ? (
         <img src={bgUrl} alt=""
@@ -77,7 +91,8 @@ export default function SceneStage() {
 
       {/* Stage Header */}
       <div className="panel-header" style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 }}>
-        THE STAGE / {currentLandmark?.title ?? '—'}{currentLoc && ' / ' + currentLoc.label}
+        {title}
+        {compatible && <button className="room-switch bevel-out" style={{marginLeft:'auto'}} onClick={()=>switchView(true)}>3D 公寓</button>}
       </div>
 
       {/* 角色容器 */}
@@ -100,6 +115,7 @@ export default function SceneStage() {
           src={graceProfile?.portrait_url}
         />}
       </div>
+      </>}
     </div>
   )
 }
