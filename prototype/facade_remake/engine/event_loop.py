@@ -18,6 +18,7 @@ class GameEventLoop:
     def __init__(self, engine: GameEngine, console_input: bool = True):
         self.console_input = console_input
         self._tasks = []
+        self._stopped = False
         self._pending_inputs = 0
         self.engine = engine
         self.engine.event_loop = self
@@ -53,7 +54,7 @@ class GameEventLoop:
         if self._loop and self.beat_done_event:
             self._loop.call_soon_threadsafe(self.beat_done_event.set)
 
-    def submit_input(self, content=None):
+    def submit_input(self, content=None, cursor=None):
         if self.event_queue is None or self.engine.game_ended:
             return
         revision = self.engine.invalidate_plan()
@@ -62,10 +63,10 @@ class GameEventLoop:
             self.pending_beat_task.cancel()
         self.event_queue.put_nowait({
             "type": "player_silence" if content is None else "player_input",
-            "content": content, "revision": revision,
+            "content": content, "revision": revision, "cursor": cursor,
         })
 
-    def submit_move(self, location_id, callback):
+    def submit_move(self, location_id, callback, cursor=None):
         if self.event_queue is None or self.engine.game_ended:
             return
         revision = self.engine.invalidate_plan()
@@ -73,9 +74,19 @@ class GameEventLoop:
         if self.pending_beat_task and not self.pending_beat_task.done():
             self.pending_beat_task.cancel()
         self.event_queue.put_nowait({"type": "move_location", "location_id": location_id,
-                                    "callback": callback, "revision": revision})
+                                    "callback": callback, "revision": revision, "cursor": cursor})
+
+    def submit_control(self, callback, *, rollback=False):
+        # Serialize edits with the worker that handles player input. A rollback
+        # also invalidates queued and in-flight dialogue from the abandoned turn.
+        if rollback:
+            self.engine.invalidate_plan()
+            if self.pending_beat_task:
+                self.pending_beat_task.cancel()
+        self.event_queue.put_nowait({"type": "control", "callback": callback})
 
     def stop(self):
+        self._stopped = True
         self.engine.game_ended = True
         self.engine.invalidate_plan()
         if self.pending_beat_task:
@@ -148,7 +159,10 @@ class GameEventLoop:
                 return
 
     async def _narrative_push_loop(self):
-        while not self.engine.game_ended:
+        while not self._stopped and (not self.console_input or not self.engine.game_ended):
+            if self.engine.game_ended:
+                await asyncio.sleep(0.25)
+                continue
             try:
                 if self._pending_inputs or not self.engine.current_beat_plan or self.engine.beat_index >= len(self.engine.current_beat_plan):
                     await asyncio.sleep(0.5)
@@ -237,9 +251,21 @@ class GameEventLoop:
             await asyncio.sleep(0.3)
 
     async def _event_consumer(self):
-        while not self.engine.game_ended:
+        while not self._stopped and (not self.console_input or not self.engine.game_ended):
             event = await self.event_queue.get()
             try:
+                if event["type"] == "control":
+                    event["callback"]()
+                    continue
+                if self.engine.game_ended:
+                    continue
+                if event["type"] == "move_location":
+                    error = self.engine.location_manager.player_move_error(event["location_id"])
+                    if error:
+                        self.emit("error", error)
+                        continue
+                if event.get("cursor") is not None:
+                    self.emit("before_input", event["cursor"])
                 if event["type"] == "player_input":
                     await self._loop.run_in_executor(None, self.engine.handle_player_input, event["content"], event["revision"])
                 elif event["type"] == "player_silence":

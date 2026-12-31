@@ -33,15 +33,6 @@ export interface ChatMessage {
   timestamp: number
 }
 
-// ── 快照（回退用）────────────────────────────────────────────────────────────
-interface PlaySnapshot {
-  messages: ChatMessage[]
-  worldState: RuntimeWorldState
-  currentLandmarkId: string
-  currentStoryletId: string | null
-  turn: number
-}
-
 // ── WebSocket 后端消息类型 ──────────────────────────────────────────────────
 interface WsChatMessage {
   type: 'chat'
@@ -182,7 +173,10 @@ interface WsGameLog {
   entries: GameLogEntry[]
 }
 
-type WsIncomingMessage = { type: 'voice'; voice: boolean } | WsChatMessage | WsStateUpdate | WsErrorMessage | WsLlmDebug | WsPlayerTurn | WsReadyMessage | WsLocationUpdate | WsLocationInfo | WsBeatPlanRefresh | WsGameLog | WsPipelineEvent
+type WsIncomingMessage = { type: 'undo_depth'; depth: number }
+  | { type: 'debug_state'; world_state: RuntimeWorldState }
+  | { type: 'restored'; depth: number; cursor: number }
+  | { type: 'voice'; voice: boolean } | WsChatMessage | WsStateUpdate | WsErrorMessage | WsLlmDebug | WsPlayerTurn | WsReadyMessage | WsLocationUpdate | WsLocationInfo | WsBeatPlanRefresh | WsGameLog | WsPipelineEvent
 
 // ── Store 类型 ────────────────────────────────────────────────────────────────
 export type PlayStyle = 'standard' | 'live-zh' | 'live-en'
@@ -225,7 +219,8 @@ export interface PlayState {
   props: Array<{ id: string; name: string }>  // 当前场景的物品列表
 
   // 回退栈
-  _snapshotStack: PlaySnapshot[]
+  undoDepth: number
+  restoring: boolean
 
   // ── 操作 ──
   initFromWSD: (wsd: WorldStateDefinition, firstLandmarkId: string) => void
@@ -502,7 +497,7 @@ export const usePlayStore = create<PlayState>()(
     connecting: false,
     backendReady: false, // 后端已准备好接收 init_scene
     sentInitScene: false, // 是否已发送 init_scene
-    _snapshotStack: [],
+    undoDepth: 0, restoring: false,
     debugLogs: [],
     isPlayerTurn: false,
     gameLogEntries: [],
@@ -572,7 +567,22 @@ export const usePlayStore = create<PlayState>()(
     },
 
     _handleWsMessage: (data) => {
-      if (data.type === 'voice') {
+      if (data.type === 'debug_state') {
+        set(s => { s.worldState = data.world_state })
+      } else if (data.type === 'undo_depth') {
+        set(s => { s.undoDepth = data.depth })
+      } else if (data.type === 'restored') {
+        stopSpeech()
+        set(s => {
+          s.undoDepth = data.depth
+          s.messages = s.messages.slice(0, data.cursor)
+          s.spokenId = s.messages.findLast(m => m.role === 'trip' || m.role === 'grace')?.id
+          s.pipelineEvents = s.pipelineEvents.filter(event => event.turn <= s.turn)
+          s.restoring = false
+          s.isLoading = false
+          s.isPlayerTurn = true
+        })
+      } else if (data.type === 'voice') {
         if (!data.voice && get().voiced) {
           set(s => {
             s.voiced = false
@@ -608,9 +618,9 @@ export const usePlayStore = create<PlayState>()(
         console.log('[WS] 🔄 State update received')
         set((s) => {
           if (data.world_state) {
-            s.worldState.qualities = { ...s.worldState.qualities, ...data.world_state.qualities }
-            s.worldState.flags = { ...s.worldState.flags, ...data.world_state.flags }
-            s.worldState.relationships = { ...s.worldState.relationships, ...data.world_state.relationships }
+            s.worldState.qualities = data.world_state.qualities ?? {}
+            s.worldState.flags = data.world_state.flags ?? {}
+            s.worldState.relationships = data.world_state.relationships ?? {}
           }
           if (data.current_landmark_id !== undefined) s.currentLandmarkId = data.current_landmark_id
           if (data.current_landmark) {
@@ -633,6 +643,7 @@ export const usePlayStore = create<PlayState>()(
         })
       } else if (data.type === 'error') {
         set((s) => {
+          s.restoring = false
           s.isLoading = false
           s.messages.push({ id: uid(), role: 'system', speech: data.message, timestamp: Date.now() })
         })
@@ -723,22 +734,14 @@ export const usePlayStore = create<PlayState>()(
 
     sendMessage: (text) => {
       const s = get()
-      if (!s.connected || s.gameEnded) return
+      if (!s.connected || s.gameEnded || s.restoring) return
 
       stopSpeech()
       const isSilence = !text.trim()
       const displayText = isSilence ? '……' : text
 
-      const snapshot: PlaySnapshot = {
-        messages: JSON.parse(JSON.stringify(s.messages)),
-        worldState: JSON.parse(JSON.stringify(s.worldState)),
-        currentLandmarkId: s.currentLandmarkId,
-        currentStoryletId: s.currentStoryletId,
-        turn: s.turn,
-      }
+      const cursor = s.messages.length
       set((st) => {
-        st._snapshotStack.push(snapshot)
-        if (st._snapshotStack.length > 30) st._snapshotStack.shift()
         st.messages.push({
           id: uid(),
           role: 'player',
@@ -750,30 +753,24 @@ export const usePlayStore = create<PlayState>()(
         st.isPlayerTurn = false
       })
 
-      get()._sendWs(isSilence ? { type: 'player_silence' } : { type: 'player_input', text })
+      get()._sendWs(isSilence ? { type: 'player_silence', cursor } : { type: 'player_input', text, cursor })
     },
 
     moveToLocation: (locationId) => {
       const s = get()
-      if (s.isLoading || s.gameEnded) return
-
-      console.log('[PlayStore] Moving to location:', locationId)
-      get()._sendWs({ type: 'move_location', location_id: locationId })
+      if (!s.connected || s.isLoading || s.gameEnded || s.restoring) return
+      if (!s.locations.find(l => l.id === s.playerLocation)?.adjacent.includes(locationId)) return
+      stopSpeech()
+      set(st => { st.isLoading = true })
+      get()._sendWs({ type: 'move_location', location_id: locationId, cursor: s.messages.length })
     },
 
     rollback: () => {
+      const s = get()
+      if (!s.connected || !s.undoDepth || s.isLoading || s.restoring) return
       stopSpeech()
-      set((s) => {
-        if (s._snapshotStack.length === 0) return
-        const snap = s._snapshotStack.pop()!
-        s.messages = snap.messages
-        s.worldState = snap.worldState
-        s.currentLandmarkId = snap.currentLandmarkId
-        s.currentStoryletId = snap.currentStoryletId
-        s.turn = snap.turn
-        s.isLoading = false
-        s.gameEnded = false
-      })
+      set(st => { st.restoring = true })
+      get()._sendWs({ type: 'rollback' })
     },
 
     resetGame: (_wsd, _firstLandmarkId) => {
@@ -785,7 +782,11 @@ export const usePlayStore = create<PlayState>()(
         s.currentStorylet = null
         s.currentStoryletId = null
         s.turn = 0
-        s._snapshotStack = []
+        s.undoDepth = 0
+        s.restoring = false
+        s.playerLocation = ''
+        s.locations = []
+        s.entityLocations = {}
         s.isLoading = false
         s.gameEnded = false
         s.gameLogEntries = []
@@ -799,29 +800,15 @@ export const usePlayStore = create<PlayState>()(
       get().connect(true)
     },
 
-    setQuality: (key, value) => {
-      set((s) => { s.worldState.qualities[key] = value })
-      get()._sendWs({
-        type: 'debug_worldstate',
-        data: get().worldState,
-      })
-    },
-
-    setFlag: (key, value) => {
-      set((s) => { s.worldState.flags[key] = value })
-      get()._sendWs({
-        type: 'debug_worldstate',
-        data: get().worldState,
-      })
-    },
-
-    setRelationship: (key, value) => {
-      set((s) => { s.worldState.relationships[key] = value })
-      get()._sendWs({
-        type: 'debug_worldstate',
-        data: get().worldState,
-      })
-    },
+    setQuality: (key, value) => get()._sendWs({
+      type: 'debug_worldstate', data: { group: 'qualities', key, value },
+    }),
+    setFlag: (key, value) => get()._sendWs({
+      type: 'debug_worldstate', data: { group: 'flags', key, value },
+    }),
+    setRelationship: (key, value) => get()._sendWs({
+      type: 'debug_worldstate', data: { group: 'relationships', key, value },
+    }),
   }))
 )
 

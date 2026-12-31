@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 try:
     from facade_remake.engine.game_engine import GameEngine
     from facade_remake.engine import voice
+    from facade_remake.engine.play_session import TurnHistory, debug_reply
     from facade_remake.engine.event_loop import GameEventLoop
     print("[Import] 成功导入 GameEngine 和 GameEventLoop")
 except Exception as e:
@@ -218,6 +219,11 @@ class GameSession:
             self.engine.narrative_orchestrator.state_manager = self.engine.state_manager
             self.engine.director = self.engine.container.director
             self.engine.update_characters_from_container()
+            self.schema = scene_data.get("world_state_definition", {})
+            self.history = TurnHistory(self.engine.container, self.engine.narrative_orchestrator,
+                                       self.engine.game_log_writer, self.engine)
+            if self.event_loop:
+                self.event_loop.on("before_input")(lambda cursor: self.send_message(self.history.save(cursor)))
 
             first_landmark = None
             for lm in landmarks:
@@ -231,7 +237,7 @@ class GameSession:
                 self.engine.landmark_manager.set_current(first_landmark, self.engine.world_state)
                 lm = self.engine.landmark_manager.get_current()
                 if lm and self.engine.game_log_writer:
-                    self.engine.game_log_writer.generate_initial_entry(lm.title or first_landmark, turn=1)
+                    self.engine.game_log_writer.generate_initial_entry(lm.title or first_landmark, turn=0)
 
             self.scene_loaded = True
 
@@ -264,21 +270,34 @@ class GameSession:
             messages.append({"type": "error", "message": f"场景初始化失败: {str(e)}"})
             return messages
 
-    def handle_player_input(self, player_input: str):
+    def rollback(self):
+        self.stop_speech()
+        self.engine.invalidate_plan()
+        restored = self.history.restore()
+        if restored["type"] == "restored":
+            self.game_ended = self.engine.game_ended
+            self.send_state_update()
+            self.engine._emit_game_log()
+        self.send_message(restored)
+
+    def debug_edit(self, change):
+        self.send_message(debug_reply(self.engine.world_state, self.schema, change))
+
+    def handle_player_input(self, player_input: str, cursor=None):
         if not self.engine:
             return
         try:
-            self.event_loop.submit_input(player_input)
+            self.event_loop.submit_input(player_input, cursor)
         except Exception as e:
             print(f"[PlayerInput] 处理失败: {e}")
             import traceback
             traceback.print_exc()
 
-    def handle_player_silence(self):
+    def handle_player_silence(self, cursor=None):
         if not self.engine:
             return
         try:
-            self.event_loop.submit_input()
+            self.event_loop.submit_input(cursor=cursor)
         except Exception as e:
             print(f"[PlayerSilence] 处理失败: {e}")
 
@@ -358,21 +377,11 @@ class GameSession:
             success, message, location_summary = self.engine.handle_move_location(location_id, revision)
             print(f"[MoveLocation] success={success} msg={message} player_location={location_summary.get('player_location', 'N/A')}")
 
-            # 使用 send_message（内部通过 call_soon_threadsafe 调度）
-            self.send_message({
-                "type": "location_update",
-                "player_location": location_summary.get("player_location", ""),
-                "entity_locations": location_summary.get("entity_locations", {}),
-            })
-            print(f"[MoveLocation] ✅ location_update 已发送 → {location_summary.get('player_location', 'N/A')}")
-
             if success:
-                self.send_message({
-                    "type": "chat", "role": "narrator", "speech": message,
-                })
-                # BeatPlan 刷新由 game_engine.handle_move_location 内部处理，
-                # 不再从 ws_server 重复发送
-                print(f"[MoveLocation] ✅ chat 已发送")
+                self.send_message({"type": "location_update", **location_summary})
+                self.engine._emit_pipeline("move", "changed", message)
+            else:
+                self.send_message({"type": "error", "message": message})
 
         except Exception as e:
             print(f"[MoveLocation] 处理失败: {e}")
@@ -413,20 +422,26 @@ class GameSession:
                     for response in responses:
                         await self.ws.send_json(response)
 
+                elif message_type == "disconnect":
+                    break
+                elif not self.scene_loaded or self.event_loop.event_queue is None:
+                    self.send_message({"type": "error", "message": "场景尚未就绪。"})
+                elif message_type == "rollback":
+                    self.stop_speech()
+                    self.event_loop.submit_control(self.rollback, rollback=True)
+                elif message_type == "debug_worldstate":
+                    self.event_loop.submit_control(lambda change=data.get("data"): self.debug_edit(change))
                 elif message_type == "player_input":
                     text = data.get("text", "")
-                    self.handle_player_input(text)
+                    self.handle_player_input(text, data.get("cursor", 0))
 
                 elif message_type == "player_silence":
-                    self.handle_player_silence()
+                    self.handle_player_silence(data.get("cursor", 0))
 
                 elif message_type == "move_location":
                     location_id = data.get("location_id", "")
                     if self.event_loop and self.event_loop.event_queue is not None:
-                        self.event_loop.submit_move(location_id, self.handle_move_location)
-
-                elif message_type == "disconnect":
-                    break
+                        self.event_loop.submit_move(location_id, self.handle_move_location, data.get("cursor", 0))
 
         except WebSocketDisconnect:
             print("[WS] 客户端断开连接")

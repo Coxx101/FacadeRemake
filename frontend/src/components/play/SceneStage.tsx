@@ -12,6 +12,7 @@ import { useStore } from '../../store/useStore'
 export default function SceneStage() {
   const currentLandmark = usePlayStore((s) => s.currentLandmark)
   const playerLocation = usePlayStore((s) => s.playerLocation)
+  const entityLocations = usePlayStore(s => s.entityLocations)
   const messages = usePlayStore(s => s.messages)
   const cue = messages.findLast(m => m.role === 'trip' || m.role === 'grace' || m.role === 'player')
   const [finished, setFinished] = useState('')
@@ -39,6 +40,7 @@ export default function SceneStage() {
   const currentLoc = designLocations.find(l => l.id === playerLocation)
   const bgUrl = currentLoc?.background_url
 
+  const present = (role: Role) => !playerLocation || !entityLocations[role] || entityLocations[role] === playerLocation
   const tripProfile = designCharacters.find(c => c.id === 'trip')
   const graceProfile = designCharacters.find(c => c.id === 'grace')
 
@@ -75,23 +77,28 @@ export default function SceneStage() {
 
       {/* Stage Header */}
       <div className="panel-header" style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 }}>
-        THE STAGE / {currentLandmark?.title ?? '—'}
+        THE STAGE / {currentLandmark?.title ?? '—'}{currentLoc && ' / ' + currentLoc.label}
       </div>
 
       {/* 角色容器 */}
       <div style={{ display: 'flex', gap: '40px', paddingBottom: '20px', zIndex: 5, alignItems: 'flex-end' }}>
-        <CharPortrait
+        {!present('trip') && !present('grace') && (
+          <span className="bevel-in" style={{ background: '#c0c0c0', padding: '4px 8px', fontSize: 11 }}>
+            这里没有其他人
+          </span>
+        )}
+        {present('trip') && <CharPortrait
           role="trip" mood={expression("trip")} listening={speaking === "grace"}
           color="var(--trip-color)"
           speaking={speaking === 'trip'}
           src={tripProfile?.portrait_url}
-        />
-        <CharPortrait
+        />}
+        {present('grace') && <CharPortrait
           role="grace" mood={expression("grace")} listening={speaking === "trip"}
           color="var(--grace-color)"
           speaking={speaking === 'grace'}
           src={graceProfile?.portrait_url}
-        />
+        />}
       </div>
     </div>
   )

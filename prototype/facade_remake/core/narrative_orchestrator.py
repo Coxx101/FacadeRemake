@@ -119,7 +119,6 @@ class NarrativeOrchestrator:
         )
         if new_storylet:
             self._current_storylet_id = new_storylet.id
-            self.storylet_manager.mark_triggered(new_storylet.id, turn)
             self.director.set_current_goal(new_storylet.narrative_goal)
 
         # 4. 生成 Landmark 切换日志
@@ -144,9 +143,13 @@ class NarrativeOrchestrator:
         log_entry = None
         # 1. 强制完成旧 Storylet（应用 effects）
         if old_storylet:
-            self.storylet_manager.force_complete(
+            nested = self.storylet_manager.force_complete(
                 old_storylet, self.state_manager, turn=turn
             )
+            # Applying outgoing effects can itself finish a transition.
+            # Keep its selection and log instead of committing a second switch.
+            if nested and nested.type != NarrativeEventType.CONTINUE:
+                return nested
             # 生成旧 Storylet 完成日志（基于历史对话）
             if self.game_log_writer:
                 log_entry = self.game_log_writer.generate_on_storylet_switch(
@@ -157,7 +160,6 @@ class NarrativeOrchestrator:
 
         # 2. 切换到新 Storylet
         self._current_storylet_id = new_storylet.id
-        self.storylet_manager.mark_triggered(new_storylet.id, turn)
         self.director.set_current_goal(new_storylet.narrative_goal)
 
         # 3. 返回结果

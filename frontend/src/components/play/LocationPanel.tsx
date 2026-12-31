@@ -54,7 +54,7 @@ export default function LocationPanel() {
   const playChars = usePlayStore(s => s.characters)
   const playProps = usePlayStore(s => s.props)
   const moveToLocation = usePlayStore(s => s.moveToLocation)
-  const isLoading = usePlayStore(s => s.isLoading)
+  const isLoading = usePlayStore(s => s.isLoading || !s.connected || s.restoring || s.gameEnded)
   const edChars = useStore(s => s.characters)
   const edProps = useStore(s => s.propLibrary)
 
@@ -73,7 +73,7 @@ export default function LocationPanel() {
 
   const entitiesAt = (locId: string) =>
     Object.entries(entityLocations)
-      .filter(([, l]) => l === locId)
+      .filter(([, l]) => l === locId || (l === 'player' ? current : entityLocations[l]) === locId)
       .map(([id]) => {
         const c = chars.find(x => x.id === id)
         if (c) return { id, name: c.name, type: 'character' as const }
@@ -95,7 +95,7 @@ export default function LocationPanel() {
   }
 
   return (
-    <div style={{ padding: '4px 4px 2px', position: 'relative', minHeight: mh + 38 }}>
+    <div style={{ padding: '0 4px 2px', position: 'relative', flexShrink: 0, maxHeight: '45%', overflowY: 'auto', overflowX: 'hidden' }}>
       {/* ── 连线层 (SVG) ── */}
       <svg
         width={MAP_W} height={mh}
@@ -128,7 +128,7 @@ export default function LocationPanel() {
       </svg>
 
       {/* ── 节点层 (HTML bevel) ── */}
-      <div style={{ position: 'relative', zIndex: 2 }}>
+      <div style={{ position: 'relative', zIndex: 2, height: mh }}>
         {layoutNodes.map(n => {
           const here = n.id === current
           const canGo = !here && reachable.has(n.id)
@@ -176,6 +176,9 @@ function LocationNode({ node, here, canGo, entities, isLoading, onClick }: {
   return (
     <div
       className={bevelCls}
+      aria-current={here ? 'location' : undefined}
+      aria-disabled={!canGo || isLoading}
+      title={[node.label, ...entities.map(e => e.name)].join(' · ')}
       role={canGo ? 'button' : undefined}
       tabIndex={canGo ? 0 : undefined}
       onClick={canGo && !isLoading ? onClick : undefined}
@@ -190,7 +193,7 @@ function LocationNode({ node, here, canGo, entities, isLoading, onClick }: {
         display: 'flex', alignItems: 'center', gap: 4,
         padding: '2px 6px',
         background: here ? '#FFFFCC' : canGo ? '#E0E8FF' : '#D4D0CC',
-        cursor: canGo ? 'pointer' : 'default',
+        cursor: canGo && !isLoading ? 'pointer' : 'default',
         opacity: here || canGo ? 1 : 0.6,
         userSelect: 'none',
         boxSizing: 'border-box',
@@ -244,11 +247,11 @@ function EntityStrip({ current, entitiesAt }: {
   entitiesAt: (id: string) => Array<{ id: string; name: string; type: 'character' | 'prop' }>
 }) {
   const here = entitiesAt(current)
-  if (here.length === 0) return null
+
   return (
     <div className="bevel-in" style={{ margin: '2px 0 6px', padding: '4px 6px', background: '#D0D0D0' }}>
       <div style={{ fontSize: 9, color: '#666', fontFamily: '"MS Sans Serif", sans-serif', marginBottom: 2 }}>
-        此地 —
+        此地 — {here.length === 0 && '暂无人物或物品'}
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
         {here.map(e => (

@@ -14,7 +14,7 @@ export default function InputBar() {
   const sendMessage = usePlayStore((s) => s.sendMessage)
   const rollback = usePlayStore((s) => s.rollback)
   const resetGame = usePlayStore((s) => s.resetGame)
-  const snapshotCount = usePlayStore((s) => s._snapshotStack.length)
+  const snapshotCount = usePlayStore((s) => s.undoDepth)
 
   const canSend = !isLoading
   const canRollback = snapshotCount > 0 && !isLoading

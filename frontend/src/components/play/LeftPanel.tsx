@@ -99,7 +99,7 @@ function FlagToggle({ label, value }: {
   return (
     <div className="flag-row">
       <div className="flag-led" style={{ background: on ? '#00FF00' : '#303030' }} />
-      <span>{label}</span>
+      <span>{label}{typeof value !== 'boolean' && ' · ' + value}</span>
     </div>
   )
 }

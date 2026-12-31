@@ -71,7 +71,7 @@ export default function PlayMode() {
       currentLandmark: null,
       currentStorylet: null,
       turn: 0,
-      _snapshotStack: [],
+      undoDepth: 0, restoring: false,
       isLoading: false,
       gameEnded: false,
       isPlayerTurn: false,

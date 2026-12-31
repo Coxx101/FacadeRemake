@@ -192,7 +192,7 @@ function LlmTab() {
   return (
     <div style={{ overflowY: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-        <span style={{ fontSize: '9px', color: '#808080', fontFamily: '"Courier New",monospace' }}>{logs.length} calls</span>
+        <span style={{ fontSize: '9px', color: '#808080', fontFamily: '"Courier New",monospace' }}>{logs.filter(log => log.event === 'llm_request').length} calls</span>
         {logs.length > 0 && (
           <button onClick={clear} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
             <Trash2 size={10} color="#808080" />
@@ -291,10 +291,18 @@ function StateTab() {
           {wsd.flags?.map(f => (
             <div key={f.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 4px', borderBottom: '1px dotted #d0d0d0', fontSize: '10px' }}>
               <span style={{ fontFamily: '"Courier New",monospace', color: '#444' }}>{f.label}</span>
-              <button onClick={() => setFlag(f.key, !worldState.flags[f.key])}
-                style={{ fontFamily: '"Courier New",monospace', fontSize: '10px', fontWeight: 700, border: '1px solid #808080', background: worldState.flags[f.key] ? '#00FF00' : '#C0C0C0', color: '#000', padding: '0 4px', cursor: 'pointer', width: 42 }}>
-                {String(!!worldState.flags[f.key])}
-              </button>
+              {typeof f.initial === 'boolean' ? (
+                <button onClick={() => setFlag(f.key, !worldState.flags[f.key])}
+                  style={{ fontFamily: '"Courier New",monospace', fontSize: '10px', fontWeight: 700, border: '1px solid #808080', background: worldState.flags[f.key] ? '#00FF00' : '#C0C0C0', color: '#000', padding: '0 4px', cursor: 'pointer', width: 42 }}>
+                  {String(!!worldState.flags[f.key])}
+                </button>
+              ) : (
+                <input aria-label={f.label} type={typeof f.initial === 'number' ? 'number' : 'text'}
+                  style={{ width: 76, fontSize: 10, background: '#fff', border: '1px solid #808080' }}
+                  key={String(worldState.flags[f.key])} defaultValue={String(worldState.flags[f.key] ?? f.initial)}
+                  onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                  onBlur={e => setFlag(f.key, typeof f.initial === 'number' ? Number(e.target.value) : e.target.value)} />
+              )}
             </div>
           ))}
           {wsd.relationships?.map(r => (

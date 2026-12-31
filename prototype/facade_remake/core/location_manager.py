@@ -109,20 +109,19 @@ class LocationManager:
         """检查是否可以移动到目标位置"""
         return self.is_adjacent(from_location, to_location)
 
-    def move_player(self, to_location: str) -> tuple[bool, str]:
-        """
-        移动玩家到目标位置
-        返回: (success, message)
-        """
-        if not self._player_location:
-            # 如果玩家还没有位置，设置初始位置
-            if to_location in self._locations:
-                self._player_location = to_location
-                return True, f"到达 {self._locations[to_location].label}"
-            return False, "目标位置不存在"
+    def player_move_error(self, target: str) -> str:
+        if not isinstance(target, str) or target not in self._locations:
+            return "目标位置不存在"
+        if target == self._player_location:
+            return "你已经在这里了"
+        if self._player_location and not self.can_move_to(self._player_location, target):
+            return "请选择相邻的地点。"
+        return ""
 
-        if not self.can_move_to(self._player_location, to_location):
-            return False, f"无法从 {self._player_location} 移动到 {to_location}"
+    def move_player(self, to_location: str) -> tuple[bool, str]:
+        error = self.player_move_error(to_location)
+        if error:
+            return False, error
 
         old_loc = self._locations.get(self._player_location)
         new_loc = self._locations.get(to_location)

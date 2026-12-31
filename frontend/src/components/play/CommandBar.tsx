@@ -15,11 +15,12 @@ export default function CommandBar() {
   const sendMessage = usePlayStore((s) => s.sendMessage)
   const rollback = usePlayStore((s) => s.rollback)
   const resetGame = usePlayStore((s) => s.resetGame)
-  const snapshotCount = usePlayStore((s) => s._snapshotStack.length)
+  const snapshotCount = usePlayStore((s) => s.undoDepth)
 
   const connected = usePlayStore((s) => s.connected)
-  const canSend = connected && !gameEnded
-  const canRollback = snapshotCount > 0 && !isLoading
+  const restoring = usePlayStore(s => s.restoring)
+  const canSend = connected && !gameEnded && !restoring
+  const canRollback = connected && snapshotCount > 0 && !isLoading && !restoring
 
   // 响应结束后自动聚焦
   const prevLoading = useRef(isLoading)
