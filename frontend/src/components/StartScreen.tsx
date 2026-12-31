@@ -26,13 +26,15 @@ export default function StartScreen({ onEnterProject }: StartScreenProps) {
     const name = newName.trim()
     if (!name) return
     const project = createProject(name, newDesc.trim())
-    // 创建空项目，不加载默认数据
+    const snap = project.snapshot
+    loadFromJSON(snap.landmarks, snap.storylets, snap.characters, snap.sharedContext,
+      snap.worldStateDefinition, snap.actionLibrary, snap.expressionLibrary, snap.propLibrary, snap.locationLibrary)
     useStore.setState({ currentProjectId: project.id })
     setNewName('')
     setNewDesc('')
     setShowNewDialog(false)
     onEnterProject('design')
-  }, [newName, newDesc, createProject, onEnterProject])
+  }, [newName, newDesc, createProject, loadFromJSON, onEnterProject])
 
   const handleEnterDesign = useCallback((projectId: string) => {
     const project = useProjectStore.getState().getProject(projectId)

@@ -13,6 +13,7 @@ import asyncio
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
+from types import SimpleNamespace
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -20,6 +21,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 try:
     from facade_remake.engine.game_engine import GameEngine
+    from facade_remake.engine import voice
     from facade_remake.engine.event_loop import GameEventLoop
     print("[Import] 成功导入 GameEngine 和 GameEventLoop")
 except Exception as e:
@@ -55,25 +57,14 @@ class GameSession:
         self.engine: Optional[GameEngine] = None
         self.event_loop: Optional[GameEventLoop] = None
         self.scene_loaded = False
+        self.voiced = False
+        self.speech_task = None
         print(f"[Session] 创建新会话: {self.session_id}")
 
     def _init_engine(self, provider: Optional[str] = None):
         print(f"[Engine] 开始初始化 (会话: {self.session_id})")
         try:
-            from pathlib import Path
-            try:
-                from dotenv import load_dotenv
-                prototype_dir = Path(__file__).resolve().parent
-                env_local = prototype_dir / ".env.local"
-                env_file = prototype_dir / ".env"
-                if env_local.exists():
-                    load_dotenv(env_local)
-                elif env_file.exists():
-                    load_dotenv(env_file)
-            except ImportError:
-                pass
-
-            env_provider = os.getenv("LLM_PROVIDER", "openai")
+            env_provider = provider_name()
             effective_provider = provider or env_provider
 
             self.engine = GameEngine(
@@ -111,6 +102,26 @@ class GameSession:
             traceback.print_exc()
             return False
 
+    def stop_speech(self):
+        if self.speech_task:
+            self.speech_task.cancel()
+            self.speech_task = None
+
+    def set_voice(self, enabled):
+        self.stop_speech()
+        self.voiced = enabled and voice.available(False)
+        if enabled and not self.voiced:
+            self.send_message({"type": "voice", "voice": False})
+
+    async def speak(self, line):
+        try:
+            audio = await asyncio.to_thread(voice.synthesize, line)
+            if self._ws_ready and audio:
+                await self.ws.send_bytes(audio[0])
+        except Exception:
+            self.voiced = False
+            self.send_message({"type": "voice", "voice": False})
+
     def _init_event_loop(self):
         if not self.engine:
             return False
@@ -118,13 +129,21 @@ class GameSession:
         self.event_loop = GameEventLoop(self.engine, console_input=False)
 
         @self.event_loop.on("character_speaking")
-        def _on_character_speaking(speaker: str, text: str, actions: str = "", thought: str = ""):
+        def _on_character_speaking(speaker: str, text: str, actions: str = "", thought: str = "",
+                                   listener: Optional[str] = None):
             message = {"type": "chat", "role": speaker, "speech": text}
+            if listener:
+                message["listener"] = listener
             if actions:
                 message["action"] = actions
             if thought:
                 message["thought"] = thought
             self.send_message(message)
+            self.stop_speech()
+            if self.voiced and text and speaker in ("trip", "grace"):
+                face = actions.rsplit("]", 1)[-1] or "neutral"
+                line = SimpleNamespace(speaker=speaker, text=text, face=face)
+                self.speech_task = self._loop.create_task(self.speak(line))
 
         @self.event_loop.on("narrator_text")
         def _on_narrator_text(text: str):
@@ -193,6 +212,10 @@ class GameSession:
             self.engine.container.init_from_scene_data(scene_data)
             self.engine.world_state = self.engine.container.world_state
             self.engine.state_manager = self.engine.container.state_manager
+            # Loading the editor snapshot replaces the state manager. Rebind
+            # the orchestrator before it selects or applies another scene.
+            self.engine.state_manager.add_change_listener(self.engine._on_state_change)
+            self.engine.narrative_orchestrator.state_manager = self.engine.state_manager
             self.engine.director = self.engine.container.director
             self.engine.update_characters_from_container()
 
@@ -374,8 +397,17 @@ class GameSession:
                 data = await self.ws.receive_json()
                 message_type = data.get("type")
 
-                if message_type == "init_scene":
+                if message_type in ("player_input", "player_silence", "move_location"):
+                    self.stop_speech()
+                if message_type == "voice":
+                    self.set_voice(data.get("voice") is True)
+                elif message_type == "init_scene":
                     scene_data = data.get("data", {})
+                    if scene_data.get("style") in ("live-zh", "live-en"):
+                        from facade_remake.engine.dinner import run_dinner
+                        await run_dinner(self.ws, self.engine.llm_client, scene_data)
+                        return
+                    self.set_voice(scene_data.get("voiced") is True)
                     self._init_event_loop()
                     responses = self.init_scene(scene_data)
                     for response in responses:
@@ -404,8 +436,18 @@ class GameSession:
             traceback.print_exc()
         finally:
             self._ws_ready = False
+            self.stop_speech()
             if self.event_loop:
                 self.event_loop.stop()
+
+
+def provider_name():
+    from pathlib import Path
+    from dotenv import load_dotenv
+    folder = Path(__file__).resolve().parent
+    local = folder / ".env.local"
+    load_dotenv(local if local.exists() else folder / ".env")
+    return (os.getenv("LLM_PROVIDER") or ("deepseek" if os.getenv("DEEPSEEK_API_KEY") else "openai")).lower()
 
 
 @app.get("/api/health")
@@ -422,4 +464,4 @@ async def websocket_endpoint(websocket: WebSocket):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=int(os.getenv("FACADE_PORT", "8000")))

@@ -1,0 +1,11 @@
+.line-portrait { width:100%; height:100%; }
+.line-portrait .eyelid { animation: portrait-blink 4.8s steps(3) infinite; }
+.line-portrait.grace .eyelid { animation-delay:-1.7s; }
+.line-portrait .lips { animation: portrait-talk .33s steps(3) infinite; }
+.line-portrait[data-voice] .lips { animation:none; transform:scaleY(var(--openness,0)); }
+@keyframes portrait-blink { 0%,47%,53%,100% {transform:scaleY(1)} 50% {transform:scaleY(.1)} }
+@keyframes portrait-talk { 0%,100% {transform:scaleY(.15)} 40% {transform:scaleY(1)} 70% {transform:scaleY(.5)} }
+@media (prefers-reduced-motion:reduce) {
+  .line-portrait .eyelid, .line-portrait .lips { animation:none }
+  .line-portrait[data-voice] .lips { transform:none }
+}

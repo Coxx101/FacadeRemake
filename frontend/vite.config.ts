@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from 'child_process'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
+const backendPort = Number(process.env.FACADE_PORT ?? 8000)
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // ── 后端进程管理 ──────────────────────────────────────────────────────────────
@@ -18,14 +19,14 @@ function startBackend() {
   console.log('')
   console.log('  ┌─────────────────────────────────────────────┐')
   console.log('  │  Starting Python backend...                 │')
-  console.log('  │  python ws_server.py  (port 8000)           │')
+  console.log(`  │  python ws_server.py  (port ${backendPort})           │`)
   console.log('  └─────────────────────────────────────────────┘')
   console.log('')
 
   backendProcess = spawn('python', ['ws_server.py'], {
     cwd: wsDir,
     stdio: ['pipe', 'pipe', 'pipe'],
-    shell: true,
+    shell: false,
     env: { ...process.env },
   })
 
@@ -85,6 +86,12 @@ function backendLauncher() {
 // ── Vite 配置 ──────────────────────────────────────────────────────────────────
 export default defineConfig({
   plugins: [react(), tailwindcss(), backendLauncher()],
+  server: {
+    proxy: {
+      '/ws/': { target: `ws://127.0.0.1:${backendPort}`, ws: true },
+      '/api/': `http://127.0.0.1:${backendPort}`,
+    },
+  },
 })
 
 // Ctrl+C 兜底

@@ -5,6 +5,7 @@
  * 右：RightPanel（GAME LOG + Debug）
  */
 import { useEffect, useRef, useState } from 'react'
+import PlaybackOptions from './PlaybackOptions'
 import LeftPanel from './LeftPanel'
 import SceneStage from './SceneStage'
 import NarrativeBox from './NarrativeBox'
@@ -39,6 +40,7 @@ function ConnectionBanner() {
 
 // ── PlayMode 主体 ────────────────────────────────────────────────────────────
 export default function PlayMode() {
+  const turn = usePlayStore(s => s.turn)
   const messages = usePlayStore((s) => s.messages)
   const isLoading = usePlayStore((s) => s.isLoading)
   const connected = usePlayStore((s) => s.connected)
@@ -61,6 +63,8 @@ export default function PlayMode() {
     
     usePlayStore.setState({
       messages: [],
+      style: 'standard',
+      gameLogEntries: [], debugLogs: [], pipelineEvents: [],
       worldState: { qualities: {}, flags: {}, relationships: {} },
       currentLandmarkId: '',
       currentStoryletId: null,
@@ -253,7 +257,7 @@ export default function PlayMode() {
           {connected ? 'CONNECTED' : 'DISCONNECTED'}
         </div>
         <div className="status-cell">
-          TURN: <strong>{usePlayStore.getState().turn}</strong>
+          TURN: <strong>{turn}</strong>
         </div>
         <div className="status-cell">
           {currentStorylet?.title ? (
@@ -261,6 +265,7 @@ export default function PlayMode() {
           ) : 'NO STORYLET'}
         </div>
         <div className="status-cell" style={{ marginLeft: 'auto' }}>
+          <PlaybackOptions />
           <span style={{ fontFamily:"'Special Elite','Courier New',monospace" }} id="status-time">{}</span>
         </div>
       </div>

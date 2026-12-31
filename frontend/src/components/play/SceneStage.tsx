@@ -3,13 +3,34 @@
  * 背景图从 locationLibrary 的 background_url 读取
  * 立绘从 characters 的 portrait_url 读取
  */
+import { useEffect, useState } from 'react'
+import LinePortrait from './LinePortrait'
+import { moods, type Mood, type Role } from './moods'
 import { usePlayStore } from '../../store/usePlayStore'
 import { useStore } from '../../store/useStore'
 
 export default function SceneStage() {
   const currentLandmark = usePlayStore((s) => s.currentLandmark)
   const playerLocation = usePlayStore((s) => s.playerLocation)
-  const lastMsg = usePlayStore((s) => s.messages[s.messages.length - 1])
+  const messages = usePlayStore(s => s.messages)
+  const cue = messages.findLast(m => m.role === 'trip' || m.role === 'grace' || m.role === 'player')
+  const [finished, setFinished] = useState('')
+  const spokenId = usePlayStore(s => s.spokenId)
+  const voiced = usePlayStore(s => s.voiced)
+  useEffect(() => {
+    if (!cue?.speech || cue.role === 'player') return
+    const duration = voiced ? 30000 : Math.min(7000, 600 + cue.speech.length * 90)
+    const timer = setTimeout(() => setFinished(cue.id), duration)
+    return () => clearTimeout(timer)
+  }, [cue, voiced])
+  const speaking = cue && cue.id !== finished && cue.id !== spokenId && cue.speech ? cue.role : null
+  function expression(role: Role): Mood {
+    if (!cue || cue.role === 'player') return 'neutral'
+    if (cue.role !== role && cue.listener) return cue.listener
+    const last = messages.findLast(m => m.role === role)
+    const mood = last?.face ?? last?.action?.split(']').at(-1)
+    return mood && Object.hasOwn(moods, mood) ? mood as Mood : 'neutral'
+  }
 
   // 从Design模式数据查背景图
   const designLocations = useStore((s) => s.locationLibrary)
@@ -60,15 +81,15 @@ export default function SceneStage() {
       {/* 角色容器 */}
       <div style={{ display: 'flex', gap: '40px', paddingBottom: '20px', zIndex: 5, alignItems: 'flex-end' }}>
         <CharPortrait
-          name="TRIP"
+          role="trip" mood={expression("trip")} listening={speaking === "grace"}
           color="var(--trip-color)"
-          speaking={lastMsg?.role === 'trip'}
+          speaking={speaking === 'trip'}
           src={tripProfile?.portrait_url}
         />
         <CharPortrait
-          name="GRACE"
+          role="grace" mood={expression("grace")} listening={speaking === "trip"}
           color="var(--grace-color)"
-          speaking={lastMsg?.role === 'grace'}
+          speaking={speaking === 'grace'}
           src={graceProfile?.portrait_url}
         />
       </div>
@@ -76,9 +97,10 @@ export default function SceneStage() {
   )
 }
 
-function CharPortrait({ name, color, speaking, src }: {
-  name: string; color: string; speaking: boolean; src?: string
+function CharPortrait({ role, mood, listening, color, speaking, src }: {
+  role: Role; mood: Mood; listening: boolean; color: string; speaking: boolean; src?: string
 }) {
+  const name = role.toUpperCase()
   return (
     <div className="bevel-out" style={{
       width: 160, height: 220,
@@ -91,15 +113,7 @@ function CharPortrait({ name, color, speaking, src }: {
           style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
         />
       ) : (
-        <div style={{
-          width: '80%', height: '80%',
-          background: '#c8c4c0',
-          border: '1px dashed #808080',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          color: '#808080', fontSize: 12, textAlign: 'center',
-        }}>
-          立绘
-        </div>
+        <LinePortrait role={role} mood={mood} listening={listening} speaking={speaking} />
       )}
 
       {/* 名字（框内底部，说话时闪烁角色色） */}

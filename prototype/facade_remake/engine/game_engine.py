@@ -212,6 +212,10 @@ class GameEngine:
                 revision = self.invalidate_plan()
             if revision != self._plan_revision or self.game_ended:
                 return
+            landmark = self.landmark_manager.get_current()
+            if landmark and landmark.is_ending is True:
+                self._trigger_ending_landmark(landmark)
+                return
             if not self.current_storylet:
                 return
             content = deepcopy(self.current_storylet.content)
@@ -544,7 +548,8 @@ class GameEngine:
             character_line(character, dialogue, actions, thought, self.debug_mode)
 
             if self.event_loop:
-                self.event_loop.emit("character_speaking", character, dialogue, actions, thought)
+                self.event_loop.emit("character_speaking", character, dialogue, actions, thought,
+                                     result.get("listener"))
                 if action_failure:
                     self.event_loop.emit("narrator_text", f"（{character} 未能完成刚才的动作。）")
 
@@ -717,7 +722,12 @@ class GameEngine:
         pass
 
     def _trigger_ending_landmark(self, landmark):
-        pass
+        self.game_ended = True
+        self.current_beat_plan = []
+        self.current_storylet = None
+        if self.event_loop:
+            self.event_loop.emit("narrator_text", landmark.ending_content or landmark.title)
+            self.event_loop.emit("game_ended")
 
     def _compare_values(self, actual, op: str, expected) -> bool:
         if op == "==": return actual == expected

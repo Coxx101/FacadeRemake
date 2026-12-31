@@ -4,6 +4,31 @@
 
 ---
 
+## 本地快速启动
+
+保留原有项目管理、Design 画布与三栏 Play 界面。下面的命令从仓库根目录执行，推荐 Python 3.12 和 Node.js 22 LTS。先按第四节在本地设置 `prototype/.env.local`。云端密钥不会随 Git 同步，请勿把密钥提交到仓库。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r prototype/requirements.txt
+cd frontend
+npm ci
+npm run dev
+```
+
+macOS 或 Linux 用 `python3 -m venv .venv` 和 `source .venv/bin/activate` 替代前两行。前端会用当前环境的 Python 启动后端，使用同一套终端运行命令。打开 Vite 显示的本地地址，在「我的项目」找到「晚餐派对」并点击「游玩」。如果 8000 被占用，在启动前设置环境变量 `FACADE_PORT` 为其他空闲端口。开发服务没有用户鉴权，请勿公开到互联网。
+
+- 默认「标准模式」保留原来的导演、角色和动作流程，读取当前编辑项目。自定义立绘、背景优先。没有立绘时，原有框内显示线条人物和表情。
+- 未修改的内置晚餐模板可以在底部状态栏切换「即兴对话 · 中文」或「即兴对话 · EN」。切换会重新开局。此模式每轮请求一次模型生成对白及双方表情，共享原有剧情阶段和两种结局。开场问候、调停提示和结局使用预写文本。界面和结局文字保持中文。
+- 在原有 INPUT 框输入对白，回车发送，空回车保持沉默。试试「Grace，你最近还在画画吗？」。模型调用可能产生费用，请勿输入敏感信息。
+
+### 可选语音
+
+默认使用字幕。如果需要语音，在仓库根目录激活同一个虚拟环境后运行 `python prototype/install_voice.py`，再勾选 Play 底部的「语音」。也可加 `--language zh` 或 `--language en` 只安装一种语言。标准模式默认用中文音色。语音通过本机 Sherpa-ONNX 合成，不需要额外的语音服务密钥。
+
+脚本从 [Sherpa-ONNX Releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) 下载 VITS AISHELL-3 和 Piper Ryan、Lessac，校验 SHA-256 后存入忽略版本管理的 `prototype/.voices/`。首次合成可能较慢。模型文件不随源码分发，使用前请核对相应模型与数据集许可。Ryan 模型卡标注训练集使用 CC BY-NC-SA 4.0，Lessac 的许可见其模型卡链接。
+
 ## 一、系统环境要求
 
 ### 1.1 操作系统要求

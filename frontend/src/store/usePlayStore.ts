@@ -3,6 +3,8 @@
  * P3-a：WebSocket 通信（LLM 驱动）
  */
 
+import type { Mood } from '../components/play/moods'
+import { playSpeech, stopSpeech } from '../components/play/speech'
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import type { WorldStateDefinition } from '../types'
@@ -22,6 +24,8 @@ export interface ChatMessage {
   id: string
   role: MessageRole
   speakerName?: string
+  face?: Mood
+  listener?: Mood
   speech?: string
   action?: string
   thought?: string
@@ -42,6 +46,8 @@ interface PlaySnapshot {
 interface WsChatMessage {
   type: 'chat'
   role: string
+  face?: Mood
+  listener?: Mood
   speech?: string
   action?: string
   thought?: string
@@ -176,10 +182,14 @@ interface WsGameLog {
   entries: GameLogEntry[]
 }
 
-type WsIncomingMessage = WsChatMessage | WsStateUpdate | WsErrorMessage | WsLlmDebug | WsPlayerTurn | WsReadyMessage | WsLocationUpdate | WsLocationInfo | WsBeatPlanRefresh | WsGameLog | WsPipelineEvent
+type WsIncomingMessage = { type: 'voice'; voice: boolean } | WsChatMessage | WsStateUpdate | WsErrorMessage | WsLlmDebug | WsPlayerTurn | WsReadyMessage | WsLocationUpdate | WsLocationInfo | WsBeatPlanRefresh | WsGameLog | WsPipelineEvent
 
 // ── Store 类型 ────────────────────────────────────────────────────────────────
+export type PlayStyle = 'standard' | 'live-zh' | 'live-en'
 export interface PlayState {
+  style: PlayStyle
+  voiced: boolean
+  spokenId?: string
   messages: ChatMessage[]
   worldState: RuntimeWorldState
   currentLandmarkId: string
@@ -243,7 +253,7 @@ function generateSessionId(): string {
   return `session_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`
 }
 
-const WS_URL = 'ws://localhost:8000/ws/play'
+const WS_URL = new URL('/ws/play', location.href).href.replace(/^http/, 'ws')
 
 // ── WebSocket 单例管理 ──────────────────────────────────────────────────────
 let wsInstance: WebSocket | null = null
@@ -313,6 +323,7 @@ function getWs(
   const sessionId = generateSessionId()
   const wsUrlWithSession = `${WS_URL}?session_id=${sessionId}`
   const currentWs = new WebSocket(wsUrlWithSession)
+  currentWs.binaryType = 'arraybuffer'
   wsInstance = currentWs
   console.log('[WS] 🔗 Created WebSocket, wsInstance:', !!wsInstance, 'readyState:', wsInstance.readyState)
 
@@ -356,6 +367,15 @@ function getWs(
   currentWs.onmessage = (event) => {
     if (currentWs !== wsInstance) return
     try {
+      if (event.data instanceof ArrayBuffer) {
+        const { messages, voiced } = usePlayStore.getState()
+        const cue = messages.findLast(m => ['trip', 'grace', 'player'].includes(m.role))
+        if (voiced && (cue?.role === 'trip' || cue?.role === 'grace')) {
+          const finish = () => usePlayStore.setState({ spokenId: cue.id })
+          void playSpeech(event.data, cue.role, finish).catch(() => { stopSpeech(); finish() })
+        }
+        return
+      }
       const data = JSON.parse(event.data) as WsIncomingMessage
       console.log('[WS] 📥 onmessage received:', data.type, data)
       if (data.type === 'llm_debug') {
@@ -421,6 +441,7 @@ function safeCloseWs(): void {
 }
 
 function closeWs(): void {
+  stopSpeech()
   intentionalClose = true
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
@@ -437,7 +458,9 @@ function closeWs(): void {
 /** 从 useStore 读取当前编辑器数据，发送 init_scene 给后端 */
 export function sendInitScene() {
   const state = useStore.getState()
+  const { style, voiced } = usePlayStore.getState()
   const sceneData = {
+    style, voiced,
     landmarks: state.landmarks.map(({ position: _pos, ...rest }) => rest),
     storylets: state.storylets,
     characters: state.characters,
@@ -463,6 +486,8 @@ export function sendInitScene() {
 // ── Store 实现 ────────────────────────────────────────────────────────────────
 export const usePlayStore = create<PlayState>()(
   immer((set, get) => ({
+    style: 'standard',
+    voiced: false,
     messages: [],
     worldState: { qualities: {}, flags: {}, relationships: {} },
     currentLandmarkId: '',
@@ -547,12 +572,24 @@ export const usePlayStore = create<PlayState>()(
     },
 
     _handleWsMessage: (data) => {
-      if (data.type === 'chat') {
+      if (data.type === 'voice') {
+        if (!data.voice && get().voiced) {
+          set(s => {
+            s.voiced = false
+            s.messages.push({ id: uid(), role: 'system', timestamp: Date.now(),
+              speech: '语音不可用，请检查本地语音模型。可继续使用字幕。' })
+          })
+        }
+      } else if (data.type === 'chat') {
         if (data.role === 'player') return
+        if (data.role === 'trip' || data.role === 'grace') stopSpeech()
         set((s) => {
+          if (data.role === 'trip' || data.role === 'grace') s.isLoading = false
           s.messages.push({
             id: uid(),
             role: data.role as MessageRole,
+            face: data.face,
+            listener: data.listener,
             speech: data.speech,
             action: data.action,
             thought: data.thought,
@@ -595,8 +632,10 @@ export const usePlayStore = create<PlayState>()(
           s.isLoading = false
         })
       } else if (data.type === 'error') {
-        console.error('[WS] Server error:', (data as WsErrorMessage).message)
-        set((s) => { s.isLoading = false })
+        set((s) => {
+          s.isLoading = false
+          s.messages.push({ id: uid(), role: 'system', speech: data.message, timestamp: Date.now() })
+        })
       } else if (data.type === 'llm_debug') {
         const ld = data as WsLlmDebug
         set((s) => {
@@ -686,6 +725,7 @@ export const usePlayStore = create<PlayState>()(
       const s = get()
       if (!s.connected || s.gameEnded) return
 
+      stopSpeech()
       const isSilence = !text.trim()
       const displayText = isSilence ? '……' : text
 
@@ -722,6 +762,7 @@ export const usePlayStore = create<PlayState>()(
     },
 
     rollback: () => {
+      stopSpeech()
       set((s) => {
         if (s._snapshotStack.length === 0) return
         const snap = s._snapshotStack.pop()!
@@ -740,6 +781,8 @@ export const usePlayStore = create<PlayState>()(
         s.messages = []
         s.worldState = { qualities: {}, flags: {}, relationships: {} }
         s.currentLandmarkId = ''
+        s.currentLandmark = null
+        s.currentStorylet = null
         s.currentStoryletId = null
         s.turn = 0
         s._snapshotStack = []
@@ -753,7 +796,7 @@ export const usePlayStore = create<PlayState>()(
       })
       // 重连会触发后端发送新的 ready 信号
       get().disconnect()
-      setTimeout(() => get().connect(true), 100)
+      get().connect(true)
     },
 
     setQuality: (key, value) => {

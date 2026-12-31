@@ -36,7 +36,7 @@ export default function CommandBar() {
   }, [text, canSend, sendMessage])
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') { e.preventDefault(); handleSend() }
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); handleSend() }
   }, [handleSend])
 
   const handleReset = useCallback(() => {

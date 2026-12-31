@@ -11,7 +11,7 @@ import json
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Literal
 
 from openai import APIError
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +28,8 @@ class CharacterOutput(BaseModel):
 
     thought: str = Field(description="角色的内心想法；没有则为空字符串")
     dialogue: str = Field(description="角色说出的台词；没有则为空字符串")
+    listener: Optional[Literal["neutral", "happy", "sad", "angry", "thinking", "embarrassed", "smirk", "confused"]] = Field(
+        default=None, description="另一位在场角色听到这句台词时的表情，不透露未公开的事实")
     action: str = Field(description="动作序列，例如 look_at[player]say[]smirk；没有则为空字符串")
 
 
@@ -136,6 +138,7 @@ class CharacterAgent:
             "thought": result["thought"],
             "dialogue": result["dialogue"],
             "actions": result["action"],
+            **({"listener": result["listener"]} if result.get("listener") else {}),
         }
 
     # ─────────────────────────────────────────────────────
@@ -176,6 +179,7 @@ class CharacterAgent:
             return {"thought": "", "dialogue": "……", "action": "", "raw": ""}
 
         return {
+            "listener": output.listener,
             "thought": output.thought.strip(),
             "dialogue": output.dialogue.strip(),
             # The executor must validate the whole sequence, including give's second argument.
@@ -300,7 +304,7 @@ class CharacterAgent:
 - 示例：walk_to[living_room]look_at[player]say[]happy
 - say[] 表示说话，台词在 dialogue 字段
 - 表情放在动作序列最后作为独立元素
-- 表情不能紧跟在 say[] 后面，必须分开写
+- 每次都在序列末尾写一个表情 ID，例如 say[]thinking，表情 ID 不带括号
 - 可用动作：见【可用动作】列表
 - 可用表情：见【可用表情】列表
 - 可用地点：见【可用地点】列表

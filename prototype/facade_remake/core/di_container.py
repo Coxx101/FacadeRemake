@@ -14,12 +14,12 @@ from config.scenario_schema import ScenarioConfig
 
 class DIContainer:
     def __init__(self, debug_mode: bool = False, provider: Optional[str] = None,
-                 scenario_config: Optional[ScenarioConfig] = None):
+                 scenario_config: Optional[ScenarioConfig] = None, llm_client=None):
         self.debug_mode = debug_mode
         self._provider = provider
         self._scenario_config = scenario_config
 
-        self._llm_client = None
+        self._llm_client = llm_client
         self._world_state = None
         self._input_parser = None
         self._story_selector = None

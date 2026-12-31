@@ -54,3 +54,4 @@ Framework/中期报告.md
 # === Misc ===
 *.pdf
 *.doc
+/prototype/.voices/
