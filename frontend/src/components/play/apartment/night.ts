@@ -16,19 +16,13 @@ export function lightInterior(interior: T.Group) {
           '#include <color_fragment>',
           `#include <color_fragment>
         vec3 p = roomPoint;
-        // Light enters from high on the left. The mullions leave long bars on the floor.
-        float depth = p.z + 4.;
-        float x = abs(p.x - depth * .37);
-        float y = p.y + depth * .39;
-        float pane = (1. - smoothstep(2.72, 2.79, x)) * (1. - smoothstep(2.79, 2.84, y));
-        pane *= smoothstep(.03, .065, min(abs(x-1.2), abs(x-2.2)));
-        pane *= smoothstep(.025, .05, min(abs(y-2.52), abs(y-1.) + step(x,1.2)));
-        float moon = mix(1., pane, smoothstep(-.02,.1,depth)) * (1. - smoothstep(2.,8.,depth));
-        float lamp = 1. - smoothstep(.1, 1.95, distance(p,vec3(-3.5,1.48,-1.72)));
+        // Cloudy evening light spreads across the room without hard bars.
+        float windowLight = (1. - smoothstep(2., 4.4, abs(p.x))) * (1. - smoothstep(-4., 3.5, p.z));
+        float lamp = 1. - smoothstep(.1, 2.45, distance(p,vec3(-3.5,1.48,-1.72)));
         float kitchen = 1. - smoothstep(.4, 3., distance(p,vec3(-5.86,2.3,.13)));
         float dining = 1. - smoothstep(.15, 2.85, distance(p,vec3(6.15,2.1,-1.97)));
-        vec3 light = vec3(.13,.19,.30) + moon * vec3(.65,1.04,1.22)
-          + lamp * vec3(.77,1.18,1.05) + kitchen * vec3(.49,.96,.85) + dining * vec3(.8,.85,1.);
+        vec3 light = vec3(.46,.54,.68) + windowLight * vec3(.12,.25,.44)
+          + lamp * vec3(.83,.61,.35) + kitchen * vec3(.38,.54,.49) + dining * vec3(.62,.48,.36);
         diffuseColor.rgb *= light;
         `,
         )
@@ -43,24 +37,14 @@ export function sky(scene: T.Scene) {
   surface.height = 1024
   const ctx = surface.getContext('2d')!
   const gradient = ctx.createLinearGradient(0, 285, 0, 570)
-  gradient.addColorStop(0, '#090f24')
-  gradient.addColorStop(0.45, '#203758')
-  gradient.addColorStop(0.73, '#58899e')
+  gradient.addColorStop(0, '#152341')
+  gradient.addColorStop(0.45, '#47597d')
+  gradient.addColorStop(0.73, '#9aa6bf')
   gradient.addColorStop(1, '#122239')
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, 2048, 1024)
-  const glow = ctx.createRadialGradient(1030, 417, 14, 1030, 417, 133)
-  glow.addColorStop(0, '#b5f8ffce')
-  glow.addColorStop(0.32, '#87e0f358')
-  glow.addColorStop(1, '#479cdd00')
-  ctx.fillStyle = glow
-  ctx.fillRect(0, 0, 2048, 1024)
-  ctx.fillStyle = '#d4f3f6'
-  ctx.beginPath()
-  ctx.arc(1030, 417, 17, 0, Math.PI * 2)
-  ctx.fill()
   for (let i = 0; i < 76; i++) {
-    ctx.fillStyle = i % 3 ? '#162d5040' : '#acdaee32'
+    ctx.fillStyle = i % 3 ? '#29396321' : '#c3d2df26'
     ctx.fillRect(960 + Math.sin(i * 17) * 492, 375 + ((i * 43) % 110), 40 + (i % 7) * 23, 1 + (i % 3))
   }
   const map = new T.CanvasTexture(surface)
@@ -75,7 +59,7 @@ export function sky(scene: T.Scene) {
 export function rain(scene: T.Scene) {
   const positions = []
   const span = 14
-  for (let i = 0; i < 520; i++) {
+  for (let i = 0; i < 340; i++) {
     const x = Math.sin(72.6 * i) * 8
     const z = -4.35 - (i % 37) * 0.22
     const start = ((i * 1.61) % span) - 6
@@ -90,7 +74,7 @@ export function rain(scene: T.Scene) {
     new T.LineBasicMaterial({
       color: 0xade0f6,
       transparent: true,
-      opacity: 0.23,
+      opacity: 0.14,
       depthWrite: false,
     }),
   )

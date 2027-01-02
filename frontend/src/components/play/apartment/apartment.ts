@@ -3,11 +3,11 @@ import * as T from 'three'
 import { batch, box, group, oval, plaque, tube } from './ink'
 import { glass, rail, walls, type Block } from './layout'
 
-const porcelain = 0x9bb3c1,
-  wood = 0x43516b,
-  dark = 0x0b1021,
-  trim = 0x24314c
-const teal = 0x255162,
+const porcelain = 0xc3c8cb,
+  wood = 0x806965,
+  dark = 0x171d2c,
+  trim = 0x413743
+const teal = 0x335d6c,
   steel = 0x788da0,
   wine = 0x83394b
 
@@ -36,37 +36,42 @@ function picture(parent: T.Group, x: number, y: number, z: number, scale: number
   g.scale.setScalar(scale)
   box(g, dark, 0, 0, 0, 1.66, 1.32, 0.08)
   box(g, porcelain, 0, 0, 0.044, 1.56, 1.22, 0.017)
-  // A corridor, drawn in one-point perspective.
-  box(g, 0x142036, 0, 0, 0.06, 1.34, 1, 0.014)
-  for (const s of [-1, 1]) {
-    plaque(g, s < 0 ? 0x394969 : 0x263651, [
-      [s * 0.66, 0.49, 0.08],
-      [s * 0.16, 0.32, 0.08],
-      [s * 0.16, -0.21, 0.08],
-      [s * 0.66, -0.49, 0.08],
+  // Small framed prints, with a different composition on each wall.
+  if (yaw < 0) {
+    box(g, 0x86a09d, 0, 0, 0.06, 1.34, 1, 0.014)
+    box(g, 0x405772, 0, -0.33, 0.08, 1.33, 0.33, 0.012)
+    for (let i = 0; i < 3; i++) {
+      const px = -0.32 + i * 0.32,
+        py = i === 1 ? 0.02 : -0.08
+      tube(g, [wine, 0xd6b782, 0xab6657][i], px, py, 0.11, 0.185, 0.185, 0.01, 18).rotation.x = Math.PI / 2
+      plaque(g, 0x34514b, [
+        [px, py + 0.16, 0.13],
+        [px - 0.18, py + 0.32, 0.13],
+        [px - 0.06, py + 0.3, 0.13],
+      ])
+    }
+    plaque(g, porcelain, [
+      [-0.59, -0.14, 0.15],
+      [0.59, -0.14, 0.15],
+      [0.35, -0.36, 0.15],
+      [-0.35, -0.36, 0.15],
     ])
-    for (const a of [0.24, 0.39, 0.57]) box(g, dark, s * a, 0.055 - a * 0.08, 0.09, 0.013, 0.39 + a * 0.85, 0.01, false)
+    return
   }
-  box(g, 0xb5dedc, 0, 0.043, 0.083, 0.308, 0.51, 0.018)
-  plaque(g, 0x648ba4, [
-    [-0.15, -0.21, 0.09],
-    [0.15, -0.21, 0.09],
-    [0.39, -0.49, 0.09],
-    [-0.58, -0.49, 0.09],
+  const west = x < 0
+  box(g, west ? 0x9eb5bd : 0xc9bac0, 0, 0, 0.06, 1.34, 1, 0.014)
+  tube(g, west ? 0xdad3bf : 0xb76558, west ? -0.28 : 0.32, 0.24, 0.08, 0.14, 0.14, 0.01, 24).rotation.x = Math.PI / 2
+  plaque(g, west ? 0x49697b : 0x53787e, [
+    [-0.66, -0.48, 0.1],
+    [-0.66, -0.08, 0.1],
+    [west ? 0.18 : -0.23, 0.19, 0.1],
+    [0.66, -0.29, 0.1],
+    [0.66, -0.48, 0.1],
   ])
-  if (yaw !== 0) silhouette(g, yaw < 0 ? -0.07 : 0.03, -0.21, 0.12, 0.74)
-}
-
-function silhouette(parent: T.Group, x: number, y: number, z: number, size: number) {
-  const g = group(parent, x, y, z)
-  g.scale.setScalar(size)
-  oval(g, dark, 0, 0.48, 0, 0.053, 0.08, 0.025)
-  plaque(g, dark, [
-    [-0.092, 0, 0],
-    [-0.08, 0.37, 0],
-    [0, 0.44, 0],
-    [0.08, 0.37, 0],
-    [0.092, 0, 0],
+  plaque(g, 0x303c5c, [
+    [-0.66, -0.48, 0.12],
+    [0.66, 0.03, 0.12],
+    [0.66, -0.48, 0.12],
   ])
 }
 
@@ -82,25 +87,19 @@ function city(g: T.Group) {
     const x = ((i % 26) - 12.5) * 1.72
     const far = i < 26
     const z = (far ? -22 : -13) - (i % 4) * 0.8
-    const watched = i === 39
-    const top = watched ? 2.53 : (far ? 2.8 : 1.4) + Math.sin(i * 42) * 1.32 + (i % 5 === 0 ? 1.4 : 0)
-    const c = far ? 0x304b69 : i % 2 ? 0x0c172c : 0x192d46
+    const top = (far ? 2.8 : 1.4) + Math.sin(i * 42) * 1.32 + (i % 5 === 0 ? 1.4 : 0)
+    const c = far ? 0x526585 : i % 2 ? 0x202d45 : 0x2c425d
     box(g, c, x, top - 7, z, 1.73, 14, 1.2)
     if (i % 3 === 0) {
       box(g, c, x, top + 0.18, z, 0.86, 0.36, 0.76)
       tube(g, dark, x, top + 0.66, z, 0.018, 0.028, 0.65, 6)
     }
-    // One lit window across the street. A similar shape recurs in the prints.
-    if (watched) {
-      box(g, 0xa5dcd9, x, 1.68, z + 0.64, 0.77, 0.76, 0.04)
-      silhouette(g, x, 1.3, z + 0.68, 1)
-    }
-    for (let k = watched ? 2 : 0; k < 7; k++)
+    for (let k = 0; k < 7; k++)
       for (let j = -1; j <= 1; j++) {
-        if (Math.sin(k * 21 + i * 72 + j * 12) < 0.53) continue
+        if (Math.sin(k * 21 + i * 72 + j * 12) < 0.34) continue
         box(
           g,
-          (i + k) % 3 ? 0x426581 : 0xa2cfda,
+          (i + j + k) % 5 === 0 ? 0xd8c6a3 : (i + k) % 3 ? 0x67849c : 0xa1bbcd,
           x + 0.43 * j,
           top - 0.42 - 0.62 * k,
           z + 0.615,
@@ -130,7 +129,7 @@ export function apartment(scene: T.Scene) {
   city(skyline)
   batch(skyline)
   for (const b of walls) {
-    const wall = Math.abs(b.x) > 4 ? (b.x < 0 ? 0x709499 : 0x827896) : 0x7187a4
+    const wall = Math.abs(b.x) > 4 ? (b.x < 0 ? 0x93aeab : 0xab9fa9) : 0xa3adb8
     box(g, wall, b.x, 1.55, b.z, b.w, 3.1, b.d)
     for (const y of [0.08, 3.03]) box(g, trim, b.x, y, b.z, b.w + 0.042, 0.155, b.d + 0.042)
   }
@@ -139,20 +138,20 @@ export function apartment(scene: T.Scene) {
   for (let i = 0; i < 24; i++) {
     const z = -4 + (i + 0.5) / 3
     const w = Math.abs(z) < 3 ? 16 : 8
-    box(g, [0x455374, 0x4c5c7c, 0x485879][i % 3], 0, -0.04, z, w, 0.08, 0.333, false)
-    box(g, 0x22314c, 0, 0.001, z - 0.166, w, 0.002, 0.009, false)
+    box(g, [0x817679, 0x887e7b, 0x857a78][i % 3], 0, -0.04, z, w, 0.08, 0.333, false)
+    box(g, 0x4f464b, 0, 0.001, z - 0.166, w, 0.002, 0.009, false)
     for (let x = -w / 2 + 0.81 + (i % 3) * 0.84; x < w / 2; x += 3.1)
-      box(g, 0x22314c, x, 0.001, z, 0.008, 0.002, 0.333, false)
+      box(g, 0x4f464b, x, 0.001, z, 0.008, 0.002, 0.333, false)
   }
   // Cased doorways and floor-to-ceiling windows.
   for (const s of [-1, 1]) {
-    box(g, 0x647d9a, s * 4, 2.81, 0, 0.18, 0.6, 2.42)
+    box(g, 0x9da8b2, s * 4, 2.81, 0, 0.18, 0.6, 2.42)
     box(g, trim, s * 4, 2.52, 0, 0.23, 0.12, 2.58)
     for (const a of [-1, 1]) box(g, trim, s * 4, 1.26, 1.2 * a, 0.23, 2.51, 0.115)
     for (const x of [1.2, 2.2, 3.13]) box(g, dark, s * x, 1.51, -4, 0.07, 3.02, 0.115)
     box(g, dark, s * 2.18, 1, -4, 2, 0.06, 0.1)
     for (let i = 0; i < 5; i++)
-      box(g, i % 2 ? 0x161830 : 0x362d4c, s * (3.13 - i * 0.083), 1.54, -3.83 + (i % 2) * 0.045, 0.091, 2.91, 0.09)
+      box(g, i % 2 ? 0x37374f : 0x66556b, s * (3.13 - i * 0.083), 1.54, -3.83 + (i % 2) * 0.045, 0.091, 2.91, 0.09)
     picture(g, s * 3.884, 1.71, 2.46, 0.86, (-s * Math.PI) / 2)
   }
   box(g, dark, 0, 2.96, -4, 6.38, 0.26, 0.16)
@@ -172,11 +171,11 @@ export function apartment(scene: T.Scene) {
   box(sofa, teal, 0, 0.67, -0.36, 2.6, 0.79, 0.24)
   for (const s of [-1, 1]) {
     box(sofa, 0x376478, s * 0.55, 0.433, 0.08, 1.08, 0.2, 0.81)
-    box(sofa, 0x2e546a, s * 0.55, 0.82, -0.24, 1.08, 0.66, 0.24).rotation.x = -0.14
+    box(sofa, 0x376476, s * 0.55, 0.82, -0.24, 1.08, 0.66, 0.24).rotation.x = -0.14
     box(sofa, 0x203d56, s * 1.23, 0.49, 0, 0.28, 0.6, 0.99)
   }
   for (let i = 0; i < 3; i++) {
-    const pad = box(sofa, [steel, 0x7995a7, wine][i], [-0.83, -0.47, 0.8][i], 0.81, 0.09, 0.48, 0.45, 0.21)
+    const pad = box(sofa, [steel, 0xc1b6a0, wine][i], [-0.83, -0.47, 0.8][i], 0.81, 0.09, 0.48, 0.45, 0.21)
     pad.rotation.set(-0.23, 0.08, i === 1 ? 0.17 : -0.19)
   }
   block(-2.36, -1.16, 1.68, 0.72)
@@ -191,10 +190,10 @@ export function apartment(scene: T.Scene) {
   plant(g, 1.62, -2.97, 1.12)
   block(1.62, -2.97, 0.66, 0.66)
   tube(g, dark, -3.5, 0.91, -1.72, 0.025, 0.025, 1.8)
-  tube(g, 0x76a3af, -3.5, 1.75, -1.72, 0.21, 0.38, 0.44, 16)
-  tube(g, 0xd5fff8, -3.5, 1.53, -1.72, 0.38, 0.38, 0.025)
+  tube(g, 0xd7c49c, -3.5, 1.75, -1.72, 0.21, 0.38, 0.44, 16)
+  tube(g, 0xffedc3, -3.5, 1.53, -1.72, 0.38, 0.38, 0.025)
   block(-3.5, -1.72, 0.34, 0.34)
-  // Bookcase and corridor print.
+  // Bookcase and landscape print.
   block(3.54, -2.46, 0.64, 1.94)
   const shelf = group(g, 3.54, 0, -2.46)
   shelf.rotation.y = -Math.PI / 2

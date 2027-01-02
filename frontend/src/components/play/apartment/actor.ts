@@ -38,11 +38,11 @@ function faceTexture(trip: boolean) {
   texture.colorSpace = T.SRGBColorSpace
   texture.anisotropy = 4
   const ink = '#0c1121',
-    hair = trip ? '#252334' : '#3a192e'
+    hair = trip ? '#382b2a' : '#522434'
   let last = ''
-  function paint(mood: Mood, blink: boolean, mouth: number, gaze: number) {
+  function paint(mood: Mood, blink: boolean, mouth: number, gaze: number, smile: number) {
     const [brow, open, curve, , look] = poses[mood]
-    const key = [mood, blink, Math.round(mouth * 6), Math.round(gaze * 3)].join()
+    const key = [mood, blink, Math.round(smile * 5), Math.round(mouth * 6), Math.round(gaze * 3)].join()
     if (key === last) return
     last = key
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -51,16 +51,16 @@ function faceTexture(trip: boolean) {
       ctx.fillStyle = color
       ctx.fill(new Path2D(data))
     }
-    ctx.fillStyle = '#676783'
+    ctx.fillStyle = '#96838b'
     ctx.fillRect(0, 0, 1024, 512)
-    plane(trip ? '#a28d91' : '#b09ca7', 'M305 0H703V512H305Z')
-    plane(trip ? '#d5bbac' : '#dfcdd0', 'M344 0H614L648 194L613 261L641 304L581 346L594 431L542 477H353Z')
-    plane('#b2d1da', 'M285 120L371 153L338 241L351 308L328 453H284Z')
-    plane('#8699b3', 'M656 186L701 116V454L636 429L673 301Z')
-    plane('#10172942', 'M352 208L387 178L484 213L501 259L407 280L376 259Z')
-    plane('#10172952', 'M523 248L545 211L620 174L664 223L604 285L554 275Z')
-    plane('#36192f35', 'M511 255L539 303L536 318L505 322L525 310Z')
-    plane('#281d3329', 'M479 388L548 388L533 398L496 398Z')
+    plane(trip ? '#c3a098' : '#d2b2ad', 'M305 0H703V512H305Z')
+    plane(trip ? '#e5c1a9' : '#efd2c2', 'M344 0H614L648 194L613 261L641 304L581 346L594 431L542 477H353Z')
+    plane('#e0c8bb', 'M285 120L371 153L338 241L351 308L328 453H284Z')
+    plane('#baa7a8', 'M656 186L701 116V454L636 429L673 301Z')
+    plane('#35283b14', 'M352 208L387 178L484 213L501 259L407 280L376 259Z')
+    plane('#35283b1c', 'M523 248L545 211L620 174L664 223L604 285L554 275Z')
+    plane('#36192f22', 'M511 255L539 303L536 318L505 322L525 310Z')
+    plane('#281d3317', 'M479 388L548 388L533 398L496 398Z')
     ctx.fillStyle = hair
     ctx.beginPath()
     ctx.moveTo(0, 0)
@@ -97,32 +97,32 @@ function faceTexture(trip: boolean) {
       ctx.save()
       ctx.translate(s * 72, -5)
       ctx.scale(-s, 1)
-      path('M-39 13L-17 24L11 23', undefined, '#675664', 3)
+      path('M-39 13L-17 24L11 23', undefined, '#b18e84', 3)
       const lift = mood === 'confused' && s === -1 ? 17 : 0
       path('M-46 -32L-20 ' + (-52 - lift) + 'L36 ' + (-45 - brow * 3 - lift) + 'v11L-20 ' + (-41 - lift) + 'Z', hair)
       if (blink) path('M-38 2 Q0 14 35 2')
       else {
         ctx.save()
-        ctx.scale(1, open * (trip ? 0.94 : 1))
-        path('M-44 -3 Q-9 -34 38 2 Q2 33 -44 -3Z', '#edf6fa', ink, 5)
-        path('M-46 -4Q-10 -35 38 2', undefined, ink, 7)
+        ctx.scale(1, open * (trip ? 0.84 : 0.9))
+        path('M-44 -2 Q-9 -32 38 2 Q2 30 -44 -2Z', '#edf6fa', ink, 5)
+        path('M-45 -3Q-10 -33 38 2', undefined, ink, 7)
         const eye = -s * (look * 3 + gaze * 8)
-        circle(eye, -1, 13, ink)
+        circle(eye, -1, 14, ink)
         circle(eye, -1, 9, trip ? '#617694' : '#53757c')
-        circle(eye, 0, 7, ink)
+        circle(eye, 0, 8, ink)
         circle(eye + 4, -6, 3, 'white')
         if (!trip) path('M-37 0L-48 -11M-30 -7L-40 -18')
         ctx.restore()
       }
-      if (mood === 'embarrassed') path('M-18 35l-8 14M-6 35l-8 14M6 35l-8 14', undefined, '#944557', 4)
+      if (mood === 'embarrassed') path('M-18 35l-8 14M-6 35l-8 14M6 35l-8 14', undefined, '#b87166', 4)
       ctx.restore()
     }
     path(trip ? 'M4 0L22 54L7 61L-9 59' : 'M6 1L20 53L0 60', undefined, '#472e3e', 5)
-    if (trip) path('M-33 65L-50 83M37 65L53 86', undefined, '#927478', 3)
-    const h = mouth * 35 + (mood === 'happy' ? 10 : 0)
-    const c = curve * 2.4
+    if (trip) path('M-33 65L-50 83M37 65L53 86', undefined, '#b18e84', 3)
+    const h = mouth * 35 + smile * 9
+    const c = curve * (mood === 'happy' ? 1.15 + smile : 2.4)
     const end = mood === 'smirk' ? -16 : 0
-    const w = 62 + (mood === 'happy' ? 10 : 0) - mouth * 7
+    const w = 58 + smile * 11 - mouth * 7
     ctx.translate(0, 108)
     const lip = trip ? ink : '#761a38'
     if (h > 3) {
@@ -142,9 +142,9 @@ function faceTexture(trip: boolean) {
 export function actor(scene: T.Scene, role: Role, room: Room) {
   const trip = role === 'trip',
     index = trip ? 0 : 1
-  const skin = trip ? 0xb39c9d : 0xc0acb6,
-    hair = trip ? 0x28253a : 0x431d34
-  const cloth = trip ? 0x1e526a : 0x722e4b,
+  const skin = trip ? 0xd4b19f : 0xdebfae,
+    hair = trip ? 0x42312b : 0x642636
+  const cloth = trip ? 0x236272 : 0x863856,
     pants = trip ? 0x192338 : 0x421f39
   const root = group(scene)
   root.userData.role = role
@@ -373,6 +373,10 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
   let target = room
   let path: Point[] = []
   let stride = 0
+  let listeningUntil = 0
+  let glance = 0
+  let lastLine = 0
+  let previousMood: Mood | undefined
   function update(
     dt: number,
     t: number,
@@ -399,12 +403,17 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
     const dx = look.x - pos.x,
       dz = look.z - pos.z
     let yaw = Math.atan2(dx, dz)
+    // Let the eyes lead the turn. Hold the listener's gaze for a beat after
+    // a line, but never carry that beat through a room change or undo.
+    if (snap || walking || talk) listeningUntil = 0
+    if (listen && !walking) listeningUntil = t + (trip ? 0.36 : 0.68)
     const towardsOther = Math.atan2(partner.x - pos.x, partner.z - pos.z) - yaw
-    const glance =
-      listen && !walking
+    const looking =
+      t < listeningUntil
         ? T.MathUtils.clamp(Math.atan2(Math.sin(towardsOther), Math.cos(towardsOther)), -1.15, 1.15)
         : 0
-    yaw += glance * 0.32
+    glance = snap ? looking : T.MathUtils.damp(glance, looking, 6, dt)
+    yaw += glance * 0.22
     const turn = Math.atan2(Math.sin(yaw - root.rotation.y), Math.cos(yaw - root.rotation.y))
     root.rotation.y += snap ? turn : turn * (1 - Math.exp(-dt * 7))
     if (walking) {
@@ -435,7 +444,12 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
       elbow.rotation.x += (-0.15 - gesture * 1.46 - elbow.rotation.x) * ease
     }
     const mouth = talk ? (mouthLevel(role) ?? 0.52 + Math.sin(phase * 21) * 0.4) : 0
-    face.paint(mood, phase % 4.15 < 0.12, mouth, T.MathUtils.clamp((snap ? 0 : turn * 2) + glance, -1, 1))
+    if (talk || snap || previousMood !== mood) lastLine = t
+    previousMood = mood
+    // A greeting settles into a smaller, closed smile while the player types.
+    const smile = mood === 'happy' ? 1 - T.MathUtils.smoothstep(t - lastLine, 0.45, 1.25) : 0
+    const gaze = T.MathUtils.clamp((snap ? 0 : turn * 2) + looking, -1, 1)
+    face.paint(mood, phase % (trip ? 4.15 : 5.05) < 0.12, mouth, gaze, smile)
   }
   return { position: root.position, update }
 }

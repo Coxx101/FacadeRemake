@@ -99,9 +99,7 @@ export default function ApartmentView({
           {expanded ? '退出全屏' : '全屏'}
         </button>
       </div>
-      <div className="apartment-frame">
-        <canvas ref={canvas} tabIndex={0} aria-label="3D 公寓，拖动环视，WASD 移动，回车对话" />
-      </div>
+      <canvas ref={canvas} tabIndex={0} aria-label="3D 公寓，拖动环视，WASD 移动，回车对话" />
       {!ready && !failed && <div className="room-note">正在布置公寓…</div>}
       {failed && (
         <button className="room-note bevel-out" onClick={close}>
