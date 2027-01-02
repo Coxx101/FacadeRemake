@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
-const ink = 0x241b2c
+const ink = 0x080c19
 type Parent = T.Object3D
 
 export function group(parent: Parent, x = 0, y = 0, z = 0) {
@@ -30,7 +30,7 @@ export function solid(
   const colors = []
   for (let i = 0; i < n.count; i++) {
     const light = n.getY(i) * 0.65 + n.getZ(i) * 0.35 - n.getX(i) * 0.32
-    const shade = light < -0.2 ? 0.62 : light < 0.2 ? 0.81 : 1
+    const shade = light < -0.2 ? 0.33 : light < 0.2 ? 0.64 : 1
     colors.push(base.r * shade, base.g * shade, base.b * (0.21 + shade * 0.79))
   }
   geometry.deleteAttribute('normal')

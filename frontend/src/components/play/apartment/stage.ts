@@ -3,6 +3,7 @@ import { usePlayStore } from '../../../store/usePlayStore'
 import { spatialVoice } from '../speech'
 import { actor } from './actor'
 import { apartment } from './apartment'
+import { rain } from './night'
 import { free, isRoom, roomAt, rooms, type Room } from './layout'
 import type { Mood, Role } from '../moods'
 
@@ -15,8 +16,9 @@ export function mount(
 ) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
   const scene = new T.Scene()
-  scene.background = new T.Color(0x413a69)
+  scene.background = new T.Color(0x0a1121)
   const blocks = apartment(scene)
+  const rainfall = rain(scene)
   const camera = new T.PerspectiveCamera(50, 1, 0.035, 65)
   const player = camera.position
   const initial = usePlayStore.getState()
@@ -236,6 +238,7 @@ export function mount(
     const distance = Math.hypot(dx, dz)
     spatialVoice((dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(distance, 1), distance)
     snap = false
+    rainfall(time)
     renderer.render(scene, camera)
   }
   frame = requestAnimationFrame(draw)

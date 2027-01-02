@@ -37,8 +37,8 @@ function faceTexture(trip: boolean) {
   const texture = new T.CanvasTexture(surface)
   texture.colorSpace = T.SRGBColorSpace
   texture.anisotropy = 4
-  const ink = '#241722',
-    hair = trip ? '#67350f' : '#821823'
+  const ink = '#0c1121',
+    hair = trip ? '#252334' : '#3a192e'
   let last = ''
   function paint(mood: Mood, blink: boolean, mouth: number, gaze: number) {
     const [brow, open, curve, , look] = poses[mood]
@@ -46,10 +46,21 @@ function faceTexture(trip: boolean) {
     if (key === last) return
     last = key
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.fillStyle = trip ? '#e59669' : '#edaa83'
+    // Keep the planes of the face readable in dim light, including in profile.
+    const plane = (color: string, data: string) => {
+      ctx.fillStyle = color
+      ctx.fill(new Path2D(data))
+    }
+    ctx.fillStyle = '#676783'
     ctx.fillRect(0, 0, 1024, 512)
-    ctx.fillStyle = trip ? '#ffcc99' : '#ffddbb'
-    ctx.fillRect(304, 0, 403, 512)
+    plane(trip ? '#a28d91' : '#b09ca7', 'M305 0H703V512H305Z')
+    plane(trip ? '#d5bbac' : '#dfcdd0', 'M344 0H614L648 194L613 261L641 304L581 346L594 431L542 477H353Z')
+    plane('#b2d1da', 'M285 120L371 153L338 241L351 308L328 453H284Z')
+    plane('#8699b3', 'M656 186L701 116V454L636 429L673 301Z')
+    plane('#10172942', 'M352 208L387 178L484 213L501 259L407 280L376 259Z')
+    plane('#10172952', 'M523 248L545 211L620 174L664 223L604 285L554 275Z')
+    plane('#36192f35', 'M511 255L539 303L536 318L505 322L525 310Z')
+    plane('#281d3329', 'M479 388L548 388L533 398L496 398Z')
     ctx.fillStyle = hair
     ctx.beginPath()
     ctx.moveTo(0, 0)
@@ -84,45 +95,45 @@ function faceTexture(trip: boolean) {
     }
     for (const s of [-1, 1]) {
       ctx.save()
-      ctx.translate(s * 65, 3)
+      ctx.translate(s * 72, -5)
       ctx.scale(-s, 1)
+      path('M-39 13L-17 24L11 23', undefined, '#675664', 3)
       const lift = mood === 'confused' && s === -1 ? 17 : 0
-      path(
-        'M-46 -32L-20 ' + (-52 - lift) + 'L36 ' + (-45 - brow * 3 - lift) + 'v11L-20 ' + (-41 - lift) + 'Z',
-        hair,
-      )
+      path('M-46 -32L-20 ' + (-52 - lift) + 'L36 ' + (-45 - brow * 3 - lift) + 'v11L-20 ' + (-41 - lift) + 'Z', hair)
       if (blink) path('M-38 2 Q0 14 35 2')
       else {
         ctx.save()
-        ctx.scale(1, open)
-        path('M-39 2 Q-5 -37 35 2 Q1 34 -39 2Z', '#fffdf6')
+        ctx.scale(1, open * (trip ? 0.94 : 1))
+        path('M-44 -3 Q-9 -34 38 2 Q2 33 -44 -3Z', '#edf6fa', ink, 5)
+        path('M-46 -4Q-10 -35 38 2', undefined, ink, 7)
         const eye = -s * (look * 3 + gaze * 8)
-        circle(eye, 0, 14, ink)
-        circle(eye, 0, 10, trip ? '#52747c' : '#5d814f')
+        circle(eye, -1, 13, ink)
+        circle(eye, -1, 9, trip ? '#617694' : '#53757c')
         circle(eye, 0, 7, ink)
-        circle(eye + 4, -5, 3.8, 'white')
+        circle(eye + 4, -6, 3, 'white')
         if (!trip) path('M-37 0L-48 -11M-30 -7L-40 -18')
         ctx.restore()
       }
-      if (mood === 'embarrassed') path('M-18 35l-8 14M-6 35l-8 14M6 35l-8 14', undefined, '#df6651', 4)
+      if (mood === 'embarrassed') path('M-18 35l-8 14M-6 35l-8 14M6 35l-8 14', undefined, '#944557', 4)
       ctx.restore()
     }
-    path('M3 6 L15 53 L-4 58', undefined, '#713b2d', 4)
+    path(trip ? 'M4 0L22 54L7 61L-9 59' : 'M6 1L20 53L0 60', undefined, '#472e3e', 5)
+    if (trip) path('M-33 65L-50 83M37 65L53 86', undefined, '#927478', 3)
     const h = mouth * 35 + (mood === 'happy' ? 10 : 0)
     const c = curve * 2.4
     const end = mood === 'smirk' ? -16 : 0
-    const w = 46 + (mood === 'happy' ? 10 : 0) - mouth * 7
-    ctx.translate(0, 101)
-    const lip = trip ? ink : '#a51e31'
+    const w = 62 + (mood === 'happy' ? 10 : 0) - mouth * 7
+    ctx.translate(0, 108)
+    const lip = trip ? ink : '#761a38'
     if (h > 3) {
       path(
         'M-' + w + ' 0 Q0 ' + (c - h * 0.65) + ' ' + w + ' ' + end + ' Q0 ' + (c + h * 1.5) + ' -' + w + ' 0Z',
         mood === 'happy' && mouth < 0.2 ? '#fffdf6' : '#511829',
         lip,
-        trip ? 5 : 9,
+        trip ? 6 : 10,
       )
       if (mouth > 0.5) path('M-16 ' + (c * 0.5 + h * 0.38) + ' q16 -8 32 0 q-16 9 -32 0', '#f47975', '#f47975', 2)
-    } else path('M-' + w + ' 0 Q0 ' + c + ' ' + w + ' ' + end, undefined, lip, trip ? 5 : 9)
+    } else path('M-' + w + ' 0 Q0 ' + c + ' ' + w + ' ' + end, undefined, lip, trip ? 6 : 10)
     texture.needsUpdate = true
   }
   return { texture, paint }
@@ -131,17 +142,17 @@ function faceTexture(trip: boolean) {
 export function actor(scene: T.Scene, role: Role, room: Room) {
   const trip = role === 'trip',
     index = trip ? 0 : 1
-  const skin = trip ? 0xffcc99 : 0xffddbb,
-    hair = trip ? 0x67350f : 0x821823
-  const cloth = trip ? 0x008989 : 0xd63165,
-    pants = trip ? 0x333249 : 0x891f43
+  const skin = trip ? 0xb39c9d : 0xc0acb6,
+    hair = trip ? 0x28253a : 0x431d34
+  const cloth = trip ? 0x1e526a : 0x722e4b,
+    pants = trip ? 0x192338 : 0x421f39
   const root = group(scene)
   root.userData.role = role
   const body = group(root)
   const trunk = group(body)
   const neckY = trip ? 1.59 : 1.515
   const shoulder = neckY - 0.355
-  const shadow = tube(root, 0x805143, 0, 0.029, 0, 0.34, 0.34, 0.005, 20, false)
+  const shadow = tube(root, 0x0c1226, 0, 0.029, 0, 0.34, 0.34, 0.005, 20, false)
   shadow.scale.z = 0.65
   const chest = trip ? 0.254 : 0.215
   solid(
@@ -159,14 +170,14 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
     0,
     0,
   )
-  tube(trunk, skin, 0, neckY - 0.225, 0, 0.082, 0.085, 0.2)
+  tube(trunk, skin, 0, neckY - 0.225, 0, 0.069, 0.074, 0.207)
   if (trip) {
-    tube(trunk, 0x412c30, 0, 0.785, 0, 0.207, 0.209, 0.067).scale.z = 0.72
-    box(trunk, 0xf4b83c, 0, 0.785, 0.154, 0.069, 0.043, 0.012)
+    tube(trunk, 0x171727, 0, 0.785, 0, 0.207, 0.209, 0.067).scale.z = 0.72
+    box(trunk, 0xa99e88, 0, 0.785, 0.154, 0.069, 0.043, 0.012)
     box(trunk, 0x124649, 0, 1.004, 0.148, 0.008, 0.36, 0.007, false)
-    for (let i = 0; i < 3; i++) oval(trunk, 0xffefcc, 0.018, 0.9 + 0.098 * i, 0.153, 0.009, 0.009, 0.008)
+    for (let i = 0; i < 3; i++) oval(trunk, 0xb8cfd7, 0.018, 0.9 + 0.098 * i, 0.153, 0.009, 0.009, 0.008)
     for (const s of [-1, 1])
-      plaque(trunk, 0xfff6df, [
+      plaque(trunk, 0x95b2c4, [
         [s * 0.071, 1.33, 0.104],
         [s * 0.149, 1.272, 0.138],
         [s * 0.082, 1.143, 0.163],
@@ -202,34 +213,65 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
       chain.rotation.z = -s * 0.83
       chain.rotation.x = -0.11
     }
-    box(trunk, 0xffdc28, 0, 1.095, 0.184, 0.042, 0.042, 0.016).rotation.z = Math.PI / 4
+    box(trunk, 0xd1bda1, 0, 1.095, 0.184, 0.042, 0.042, 0.016).rotation.z = Math.PI / 4
   }
+  // A hard edge of window light along the sleeve and shoulder.
+  plaque(trunk, trip ? 0x578ba3 : 0x926080, [
+    [-chest, shoulder, 0.007],
+    [-0.104, shoulder + 0.07, 0.015],
+    [-chest * 0.83, shoulder + 0.002, 0.08],
+  ])
   batch(trunk)
 
   const head = group(body, 0, neckY, 0)
+  // Narrow the entire hair/ear assembly with the skull so the temples stay covered.
+  head.scale.set(trip ? 0.78 : 0.73, 0.94, 0.81)
   const detail = group(head)
   const face = faceTexture(trip)
+  // A broad, cut-off chin and straight jaw versus a high cheekbone and tapered chin.
+  const jaw: Ring[] = trip
+    ? [
+        [-0.229, 0.004, 0.009, 0.097],
+        [-0.225, 0.071, 0.073, 0.092],
+        [-0.166, 0.151, 0.144, 0.031],
+        [-0.066, 0.174, 0.177, 0.008],
+        [-0.049, 0.179, 0.183, 0.005],
+      ]
+    : [
+        [-0.228, 0.004, 0.009, 0.095],
+        [-0.222, 0.042, 0.063, 0.092],
+        [-0.155, 0.128, 0.141, 0.024],
+        [-0.066, 0.166, 0.176, 0.006],
+        [-0.049, 0.176, 0.181, 0.002],
+      ]
   const skull = profile(
     [
-      [-0.222, 0.01, 0.02, 0.077],
-      [-0.209, 0.079, 0.096, 0.058],
-      [-0.145, 0.151, 0.156, 0.013],
-      [-0.055, 0.188, 0.187],
-      [0.068, 0.193, 0.19],
+      ...jaw,
+      [0.012, 0.183, 0.188],
+      [0.081, 0.185, 0.19],
       [0.164, 0.165, 0.164],
       [0.217, 0.09, 0.1],
       [0.22, 0.001, 0.001],
     ],
-    32,
+    24,
   )
+  // Raise the bridge directly in the textured surface to keep the ink line
+  // attached to the nose as the actor turns away from the camera.
+  const vertices = skull.getAttribute('position')
+  for (let i = 0; i < vertices.count; i++) {
+    if (Math.abs(vertices.getX(i)) > 0.001 || vertices.getZ(i) < 0.17) continue
+    const y = vertices.getY(i)
+    const depth = y < -0.06 ? 0.006 : y < -0.04 ? (trip ? 0.041 : 0.032) : y < 0.02 ? 0.01 : 0
+    vertices.setZ(i, vertices.getZ(i) + depth)
+  }
   head.add(new T.Mesh(skull, new T.MeshBasicMaterial({ map: face.texture })))
   // Back-facing shells give the head an ink silhouette at any viewing angle.
-  const outline = new T.Mesh(skull, new T.MeshBasicMaterial({ color: 0x241722, side: T.BackSide }))
+  const outline = new T.Mesh(skull, new T.MeshBasicMaterial({ color: 0x0b0c19, side: T.BackSide }))
   outline.scale.setScalar(1.026)
   head.add(outline)
   for (const s of [-1, 1]) {
-    oval(detail, skin, s * 0.184, -0.036, 0, 0.038, 0.066, 0.042)
-    if (!trip) oval(detail, 0xffd421, s * 0.202, -0.097, 0.024, 0.026, 0.026, 0.026)
+    oval(detail, skin, s * 0.178, -0.031, 0, 0.031, 0.058, 0.038)
+    if (!trip) oval(detail, 0xc5bba6, s * 0.19, -0.089, 0.024, 0.02, 0.022, 0.02)
   }
   solid(
     detail,
@@ -248,17 +290,24 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
   if (trip) {
     for (let i = 0; i < 6; i++) {
       const x = -0.162 + i * 0.062
-      const h = 0.102 + Math.cos(i - 2) * 0.029
+      const h = 0.138 + Math.cos(i - 2) * 0.044
       const tuft = tube(detail, hair, x, 0.217, 0, 0, 0.103, h, 5)
       tuft.rotation.z = 0.72 - i * 0.18
     }
     for (let i = 0; i < 4; i++) {
-      const x = -0.195 + 0.084 * i
-      plaque(detail, hair, [
-        [x, 0.174, 0.146],
-        [x + 0.118, 0.185, 0.152],
-        [x + 0.026, 0.08 + i * 0.014, 0.189],
-      ])
+      const x = -0.182 + 0.083 * i
+      // Fold each lock back into the hair cap at the temples.
+      const fringe = (u: number, y: number, radius: number) => [
+        u,
+        y,
+        Math.sqrt(Math.max(0.003, radius * radius - u * u)),
+      ]
+      const a = fringe(x, 0.172, 0.186)
+      const b = fringe(x + 0.115, 0.185, 0.179)
+      const tip = fringe(x + 0.027, 0.08 + i * 0.013, 0.202 - i * 0.004)
+      plaque(detail, hair, [a, b, tip])
+      plaque(detail, hair, [a, tip, [x, 0.138, 0.015]])
+      plaque(detail, hair, [b, tip, [x + 0.075, 0.15, 0.022]])
     }
     for (const s of [-1, 1])
       plaque(detail, hair, [
@@ -288,7 +337,7 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
         [s * 0.204, 0.062, 0.085],
         [s * 0.14, 0.08, 0.155],
       ])
-      plaque(detail, 0xbf3436, [
+      plaque(detail, 0x82435a, [
         [0.04, 0.19, 0.173],
         [s * 0.129, 0.16, 0.161],
         [s * 0.163, 0.128, 0.148],
@@ -307,14 +356,14 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
     tube(elbow, skin, 0, -0.119, 0, 0.057, 0.04, 0.272)
     oval(elbow, skin, 0, -0.308, 0.009, 0.052, 0.089, 0.048)
     oval(elbow, skin, -s * 0.033, -0.279, 0.037, 0.022, 0.049, 0.021)
-    if (trip) tube(elbow, 0xfff3da, 0, -0.037, 0, 0.065, 0.064, 0.061)
-    if (s > 0) tube(elbow, trip ? 0x382338 : 0xffca26, 0, -0.215, 0, 0.049, 0.048, 0.031)
+    if (trip) tube(elbow, 0xa9c2cc, 0, -0.037, 0, 0.065, 0.064, 0.061)
+    if (s > 0) tube(elbow, trip ? 0x382338 : 0xa7958e, 0, -0.215, 0, 0.049, 0.048, 0.031)
     const leg = group(root, s * (trip ? 0.098 : 0.083), 0.78, 0)
     const thigh = group(leg)
     const knee = group(leg, 0, -0.366, 0)
     tube(thigh, trip ? pants : skin, 0, -0.158, 0, trip ? 0.101 : 0.082, 0.071, 0.423, 10)
     tube(knee, trip ? pants : skin, 0, -0.155, 0, 0.075, 0.057, 0.374, 10)
-    oval(knee, 0x33202a, 0, -0.359, 0.037, 0.076, 0.056, 0.154)
+    oval(knee, 0x0b0d19, 0, -0.359, 0.037, 0.076, 0.056, 0.154)
     for (const joint of [sleeve, elbow, thigh, knee]) batch(joint)
     return { arm, elbow, leg, knee, s }
   })
@@ -372,7 +421,7 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
     const phase = t + index * 1.7,
       sway = Math.sin(phase * 1.9)
     body.position.y = walking ? 0.023 * Math.abs(Math.sin(stride)) : 0.006 * sway
-    head.rotation.y = T.MathUtils.clamp(turn + glance * 0.31, -0.46, 0.46) + 0.025 * sway
+    head.rotation.y = T.MathUtils.clamp((snap ? 0 : turn) + glance * 0.31, -0.46, 0.46) + 0.025 * sway
     head.rotation.z = poses[mood][3] * 0.02 + 0.019 * sway
     head.rotation.x = (talk ? 0.055 * Math.sin(phase * 6) : 0.015 * sway) + (mood === 'sad' ? 0.135 : 0)
     for (const { arm, elbow, leg, knee, s } of limbs) {
@@ -386,7 +435,7 @@ export function actor(scene: T.Scene, role: Role, room: Room) {
       elbow.rotation.x += (-0.15 - gesture * 1.46 - elbow.rotation.x) * ease
     }
     const mouth = talk ? (mouthLevel(role) ?? 0.52 + Math.sin(phase * 21) * 0.4) : 0
-    face.paint(mood, phase % 4.15 < 0.12, mouth, T.MathUtils.clamp(turn * 2 + glance, -1, 1))
+    face.paint(mood, phase % 4.15 < 0.12, mouth, T.MathUtils.clamp((snap ? 0 : turn * 2) + glance, -1, 1))
   }
   return { position: root.position, update }
 }

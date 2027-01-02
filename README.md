@@ -25,7 +25,9 @@ macOS 或 Linux 用 `python3 -m venv .venv` 和 `source .venv/bin/activate` 替�
 
 ### 第一人称公寓
 
-[三栏界面实机截图](docs/apartment.png) · [全屏实机截图](docs/apartment-full.png)
+[三栏界面实机截图](docs/apartment.png) · [全屏实机截图](docs/apartment-full.png) · [角色表情对照图](docs/expressions.png)
+
+3D 公寓采用蓝灰色雨夜光照。系统开启「减少动态效果」后，窗外的雨丝会隐藏。表情图上排是 Trip，下排是 Grace，从左到右依次为平静、欣喜、难过、生气、思索、局促、轻笑和疑惑。
 
 更新后请在 frontend 目录执行 `npm ci` 安装 Three.js。内置「晚餐派对」在 THE STAGE 中默认打开 3D 公寓。舞台标题栏可切换「2D 立绘」和「3D 公寓」，切换视图会保留本局进度。使用自定义立绘或背景时优先进入 2D。3D 需要浏览器支持 WebGL 2，加载失败时可点击提示返回立绘。
 

@@ -41,11 +41,23 @@
   padding: 0 6px;
   cursor: pointer;
 }
-.apartment canvas {
-  width: 100%;
-  height: 0;
+.apartment-frame {
+  position: relative;
   flex: 1;
   min-height: 0;
+  background: #0a1121;
+}
+.apartment-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, transparent 34%, #04092033 67%, #020419a6 100%);
+}
+.apartment canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
   cursor: grab;
   touch-action: none;
   outline: none;
